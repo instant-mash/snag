@@ -26,6 +26,7 @@ class OverlaySetupActivity : ComponentActivity() {
     @OptIn(ExperimentalMaterial3Api::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        disableOpenAnimation()
         enableEdgeToEdge()
         granted = OverlaySettings.canDraw(this)
         setContent {
@@ -52,9 +53,15 @@ class OverlaySetupActivity : ComponentActivity() {
             runCatching {
                 context.startActivity(
                     Intent(context, OverlaySetupActivity::class.java)
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                    noAnimationOptions(context),
                 )
             }
         }
+    }
+
+    override fun finish() {
+        super.finish()
+        disableCloseAnimation()
     }
 }

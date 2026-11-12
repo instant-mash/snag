@@ -29,17 +29,22 @@ import kotlin.math.min
  *   badge with how many are in progress. Each download's progress covers its whole job: for MP4
  *   exports, downloading is the first half and converting the second. The ring turns amber when
  *   every active download is converting, and spins only while none has a number yet.
- * - Done: teal check. With one finished download, tap to share it; with several, tap to open the
- *   downloads sheet. Stays until tapped or dragged away.
- * - Failed (any download in the group failed): red "!"; tap to open the downloads sheet.
- * - Tap while running to open the downloads sheet. Drag to move (snaps to the nearest side); drag
- *   to the bottom of the screen to dismiss.
+ * - Done: green check (with a count for several) for a few seconds, then back to the idle arrow.
+ * - Failed (any download in the group failed): red "!" for a few seconds, then the idle arrow.
+ * - Idle: the download arrow, no ring; stays until dragged away.
+ * - Any tap opens the downloads panel. Rests near the bottom-right corner; drag to move (snaps to
+ *   the nearest side); drag to the very bottom of the screen to dismiss.
  *
  * Needs the "Display over other apps" permission (SYSTEM_ALERT_WINDOW). Snag opens its setup guide
  * once on the first download; without the permission the overlay simply doesn't show.
  */
 object DownloadOverlay {
     private const val TAG = "DownloadOverlay"
+
+    /** How long the finished (check) or failed (!) state shows before the idle arrow returns. */
+    private const val RESULT_MS = 3_000L
+
+    private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
 
     private val context: Context
         get() = SnagApp.context
@@ -85,20 +90,26 @@ object DownloadOverlay {
             return
         }
 
-        if (batch.isEmpty()) return hide()
-
+        // Nothing active. If a group just finished, show its result briefly, then go back to the
+        // idle download arrow (the bubble stays until dragged away).
+        if (batch.isEmpty()) return
         val results = batch.mapNotNull { id -> items.find { it.id == id }?.status }
-        val completed = results.filterIsInstance<DownloadStatus.Completed>()
+        batch.clear()
+        val view = bubble ?: return
+        val completed = results.count { it is DownloadStatus.Completed }
         val failed = results.count { it is DownloadStatus.Failed }
-        if (completed.isEmpty() && failed == 0) {
-            // Everything was canceled or removed.
-            batch.clear()
-            hide()
-            return
+        when {
+            failed > 0 -> view.setFailed(failed)
+            completed > 0 -> view.setDone(completed)
+            else -> return view.setIdle() // everything was canceled or removed
         }
-        if (!canDraw()) return
-        if (failed > 0) show().setFailed(failed)
-        else show().setDone(completed.singleOrNull()?.path, completed.size)
+        mainHandler.postDelayed(
+            {
+                val current = bubble
+                if (current != null && current.mode != BubbleView.Mode.Running) current.setIdle()
+            },
+            RESULT_MS,
+        )
     }
 
     /** On the first download without the permission, open the setup guide once. */
@@ -128,8 +139,9 @@ object DownloadOverlay {
                 )
                 .apply {
                     gravity = Gravity.TOP or Gravity.START
+                    // Rests near the bottom-right corner, above the navigation bar and player controls.
                     x = metrics.widthPixels - size - dp(8f)
-                    y = (metrics.heightPixels * 0.3f).toInt()
+                    y = metrics.heightPixels - size - dp(120f)
                 }
         val view = BubbleView(context)
         view.setOnTouchListener(DragListener(lp))
@@ -160,27 +172,9 @@ object DownloadOverlay {
         hide()
     }
 
+    /** Any tap opens the downloads panel. */
     private fun onTap() {
-        val view = bubble ?: return
-        when (view.mode) {
-            BubbleView.Mode.Done -> {
-                val path = view.filePath
-                if (view.count == 1 && path != null) share(path) else openDownloadsSheet()
-                dismiss()
-            }
-
-            BubbleView.Mode.Failed -> {
-                openDownloadsSheet()
-                dismiss()
-            }
-
-            BubbleView.Mode.Running -> openDownloadsSheet()
-        }
-    }
-
-    private fun share(path: String) {
-        val chooser = DownloadManager.shareIntent(path) ?: return openDownloadsSheet()
-        runCatching { context.startActivity(chooser) }.onFailure { Log.e(TAG, "share failed", it) }
+        if (bubble != null) openDownloadsSheet()
     }
 
     /** Bottom sheet listing downloads and their progress, shown over the current app. */
@@ -188,7 +182,8 @@ object DownloadOverlay {
         runCatching {
                 context.startActivity(
                     Intent(context, DownloadsSheetActivity::class.java)
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                    noAnimationOptions(context),
                 )
             }
             .onFailure { openApp() }
@@ -240,8 +235,8 @@ object DownloadOverlay {
                 MotionEvent.ACTION_UP -> {
                     if (!moved) {
                         onTap()
-                    } else if (event.rawY > metrics.heightPixels * 0.88f) {
-                        // Dropped near the bottom edge: dismiss.
+                    } else if (event.rawY > metrics.heightPixels * 0.95f) {
+                        // Dropped at the very bottom edge: dismiss.
                         dismiss()
                     } else {
                         // Snap to the nearest side.
@@ -263,16 +258,14 @@ object DownloadOverlay {
     /** Round icon drawn with Canvas so it needs no layout or Compose lifecycle. */
     private class BubbleView(context: Context) : View(context) {
         enum class Mode {
+            /** Download arrow, no ring: nothing downloading. */
+            Idle,
             Running,
             Done,
             Failed,
         }
 
         var mode = Mode.Running
-            private set
-
-        /** Finished file to share when a single download completed. */
-        var filePath: String? = null
             private set
 
         /** Downloads in progress (Running) or finished/failed (Done/Failed). */
@@ -337,16 +330,14 @@ object DownloadOverlay {
         fun setRunning(average: Float?, allConverting: Boolean, active: Int) {
             mode = Mode.Running
             count = active
-            filePath = null
             progress = average ?: -1f
             if (average == null) startSpinning() else stopSpinning()
             ring.color = if (allConverting) AMBER else TEAL
             invalidate()
         }
 
-        fun setDone(path: String?, finished: Int) {
+        fun setDone(finished: Int) {
             mode = Mode.Done
-            filePath = path
             count = finished
             stopSpinning()
             invalidate()
@@ -354,8 +345,14 @@ object DownloadOverlay {
 
         fun setFailed(failed: Int) {
             mode = Mode.Failed
-            filePath = null
             count = failed
+            stopSpinning()
+            invalidate()
+        }
+
+        fun setIdle() {
+            mode = Mode.Idle
+            count = 0
             stopSpinning()
             invalidate()
         }
@@ -393,6 +390,7 @@ object DownloadOverlay {
 
             fill.color =
                 when (mode) {
+                    Mode.Idle,
                     Mode.Running -> 0xE6202124.toInt()
                     Mode.Done -> 0xF00E8C75.toInt()
                     Mode.Failed -> 0xF0C62828.toInt()
@@ -426,7 +424,7 @@ object DownloadOverlay {
         }
 
         private fun drawGlyph(canvas: Canvas, cx: Float, cy: Float, radius: Float) {
-            if (mode == Mode.Running && appGlyph != null) {
+            if ((mode == Mode.Running || mode == Mode.Idle) && appGlyph != null) {
                 // The icon's glyph fills about half of its 108-unit canvas; scale it to the bubble.
                 val half = radius.toInt()
                 appGlyph.setBounds(
@@ -442,6 +440,7 @@ object DownloadOverlay {
             val s = radius * 0.42f
             path.reset()
             when (mode) {
+                Mode.Idle,
                 Mode.Running -> {
                     // Fallback if the glyph drawable couldn't load: down arrow over a base line.
                     path.moveTo(cx, cy - s)

@@ -30,6 +30,7 @@ class DownloadsSheetActivity : ComponentActivity() {
     @OptIn(ExperimentalMaterial3Api::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        disableOpenAnimation()
         enableEdgeToEdge()
         setContent {
             SnagTheme {
@@ -73,5 +74,10 @@ class DownloadsSheetActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun finish() {
+        super.finish()
+        disableCloseAnimation()
     }
 }

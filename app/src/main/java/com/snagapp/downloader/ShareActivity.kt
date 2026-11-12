@@ -51,6 +51,7 @@ class ShareActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        disableOpenAnimation()
         val url = intent.sharedUrl()
         if (url == null) {
             Toast.makeText(this, "No link found to download", Toast.LENGTH_SHORT).show()
@@ -93,6 +94,11 @@ class ShareActivity : ComponentActivity() {
                 else -> null
             } ?: return null
         return Regex("""https?://\S+""").find(text)?.value?.trimEnd(')', ']', '"', '\'', ',', '.')
+    }
+
+    override fun finish() {
+        super.finish()
+        disableCloseAnimation()
     }
 }
 
