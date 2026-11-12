@@ -64,6 +64,9 @@ object DownloadsPanel {
                     style = MaterialTheme.typography.titleLarge,
                     modifier = Modifier.weight(1f),
                 )
+                if (items.any { !it.isActive }) {
+                    TextButton(onClick = { DownloadManager.clearFinished() }) { Text("Clear finished") }
+                }
                 TextButton(
                     onClick = { startFrom(Intent(context, MainActivity::class.java), "Couldn't open Snag") }
                 ) {
