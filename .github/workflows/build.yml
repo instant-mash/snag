@@ -61,7 +61,9 @@ jobs:
           fi
 
       - name: Build release APKs
+        # chmod: Windows checkouts can drop gradlew's executable bit.
         run: >
+          chmod +x ./gradlew &&
           ./gradlew --no-daemon assembleRelease
           -PversionName=${{ steps.version.outputs.name }}
           -PversionCode=${{ github.run_number }}
