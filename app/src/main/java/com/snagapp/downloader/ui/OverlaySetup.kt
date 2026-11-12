@@ -18,7 +18,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -80,10 +79,10 @@ fun OverlaySetupCard(onSetUp: () -> Unit, modifier: Modifier = Modifier) {
 }
 
 /**
- * Step-by-step guide for "Display over other apps". Android blocks that permission for some
- * installed APKs until "Allow restricted settings" is turned on in App info; Snag can't check that
- * switch, so the guide tries the permission first and explains the restricted step if Android
- * refuses. [granted] is re-checked by the caller whenever the screen comes back.
+ * Step-by-step guide for "Display over other apps". On Android 13+ it first walks through
+ * "Allow restricted settings" in App info (Android blocks the permission for some installed APKs
+ * until that's on; Snag can't check that switch), then the permission itself. [granted] is
+ * re-checked by the caller whenever the screen comes back.
  */
 @Composable
 fun OverlaySetupGuide(granted: Boolean, onClose: () -> Unit) {
@@ -116,36 +115,27 @@ private fun SetupSteps(onClose: () -> Unit) {
             modifier = Modifier.padding(top = 4.dp, bottom = 12.dp),
         )
 
+        // Android 13+ blocks this permission for some installed APKs until "Allow restricted
+        // settings" is turned on, so that comes first there.
+        val restricted = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+        if (restricted) {
+            Step(
+                number = 1,
+                title = "Allow restricted settings",
+                body =
+                    "Open App info, tap ⋮ at the top right, choose Allow restricted settings, and " +
+                        "confirm. If that option isn't in the menu, go on to step 2.",
+            ) {
+                Button(onClick = { OverlaySettings.openAppInfo(context) }) { Text("Open App info") }
+            }
+        }
         Step(
-            number = 1,
+            number = if (restricted) 2 else 1,
             title = "Turn on Display over other apps",
             body = "Turn on the switch for Snag, then come back here.",
         ) {
             Button(onClick = { OverlaySettings.openOverlayPermission(context) }) {
                 Text("Open setting")
-            }
-        }
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            Step(
-                number = 2,
-                title = "If Android says the app was denied access",
-                body =
-                    "Some installed apps need restricted settings allowed first. Open App info, " +
-                        "tap ⋮ at the top right, choose Allow restricted settings, and confirm.",
-            ) {
-                OutlinedButton(onClick = { OverlaySettings.openAppInfo(context) }) {
-                    Text("Open App info")
-                }
-            }
-            Step(
-                number = 3,
-                title = "Then try the switch again",
-                body = "Go back to Display over other apps and turn it on for Snag.",
-            ) {
-                OutlinedButton(onClick = { OverlaySettings.openOverlayPermission(context) }) {
-                    Text("Open setting")
-                }
             }
         }
 

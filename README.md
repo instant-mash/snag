@@ -17,7 +17,7 @@ A small Android video and audio downloader built on [yt-dlp](https://github.com/
 
 ## Install notes
 
-The floating icon needs **Display over other apps**. Snag shows a setup guide (on the first download, and as a card on the main screen until it's done) with buttons that open the right Android screens. Android blocks that permission for some installed APKs until **Allow restricted settings** is turned on (App info → ⋮), and the guide walks through that step too.
+The floating icon needs **Display over other apps**. Snag shows a setup guide (on the first download, and as a card on the main screen until it's done) with buttons that open the right Android screens. On Android 13+, the guide's first step is **Allow restricted settings** (App info → ⋮), which Android requires for some installed APKs; the second turns on **Display over other apps**.
 
 ## Building
 
