@@ -12,7 +12,7 @@ A small Android video and audio downloader built on [yt-dlp](https://github.com/
 - **Audio downloads** are saved as M4A (AAC, 192 kbps).
 - **Original audio track.** yt-dlp's `lang` sort field is always ranked first, so the original language wins over dubbed or AI-translated tracks.
 - **Floating download icon** over other apps while downloading. The ring shows the average progress of all active downloads (for exports, downloading is the first half and converting the second, read from ffmpeg's `-progress` output); a badge shows how many are in progress. Tap it to see the downloads sheet; when done, tap to share the file. Drag to move, drag to the bottom to dismiss. Needs **Display over other apps**; Snag guides you through turning it on.
-- **yt-dlp stays current.** The download sheet updates yt-dlp (nightly) when the last update is more than a day old.
+- **yt-dlp stays current.** Snag updates yt-dlp (nightly) as soon as it's installed and then daily: at app start, in the download sheet (with toasts), and before every download, which never runs until a due update has finished. The main screen shows the installed version and an **Update now** button.
 - **No download notifications.** Android requires one notice for the background download service; without notification permission it only appears in the Task Manager.
 
 ## Install notes

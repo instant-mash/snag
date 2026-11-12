@@ -37,7 +37,8 @@ sealed interface DownloadStatus {
 
     data class Completed(val path: String?) : DownloadStatus
 
-    data class Failed(val message: String) : DownloadStatus
+    /** [message] is a one-line summary; [details] is yt-dlp's full error output. */
+    data class Failed(val message: String, val details: String = message) : DownloadStatus
 
     data object Canceled : DownloadStatus
 }
@@ -162,6 +163,9 @@ object DownloadManager {
             slots.withPermit {
                 if (get(id)?.status is DownloadStatus.Canceled) return
                 Ytdlp.ready()
+                // Never download with an out-of-date yt-dlp: run a due update first (or wait for
+                // one already in progress).
+                Ytdlp.updateIfDue(context)
                 setStatus(id, DownloadStatus.FetchingInfo)
                 val files = fetchInfo(id)
                 download(id, files)
@@ -172,7 +176,7 @@ object DownloadManager {
             setStatus(id, DownloadStatus.Canceled)
         } catch (e: Throwable) {
             SnagApp.log("download failed", e)
-            setStatus(id, DownloadStatus.Failed(shortError(e)))
+            setStatus(id, DownloadStatus.Failed(shortError(e), e.message ?: e.toString()))
         } finally {
             jobs.remove(id)
             progressFile(id).delete()

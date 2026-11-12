@@ -23,6 +23,8 @@ class SnagApp : Application() {
         // Unpacking Python/yt-dlp/ffmpeg can take a few seconds on first launch, so it runs in the
         // background; downloads wait for it with Ytdlp.ready().
         ytdlpInit = appScope.async(Dispatchers.IO) { Ytdlp.init(this@SnagApp) }
+        // Fresh installs (and once a day after) update yt-dlp right away, before any download.
+        appScope.launch(Dispatchers.IO) { Ytdlp.updateIfDue(this@SnagApp) }
         // Keep the floating icon in sync with the download list.
         appScope.launch(Dispatchers.Main) {
             DownloadManager.items.collect { DownloadOverlay.update(it) }
