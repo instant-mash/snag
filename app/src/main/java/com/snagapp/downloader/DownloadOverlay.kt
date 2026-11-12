@@ -154,9 +154,9 @@ object DownloadOverlay {
         // window overlap, which this small window never has, so it's skipped there.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(view) { v, insets ->
-                val types = androidx.core.view.WindowInsetsCompat.Type
-                val fullscreen = !insets.isVisible(types.statusBars())
-                val keyboard = insets.isVisible(types.ime())
+                val fullscreen =
+                    !insets.isVisible(androidx.core.view.WindowInsetsCompat.Type.statusBars())
+                val keyboard = insets.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime())
                 if (keyboard != hiddenForKeyboard) SnagApp.log("bubble: keyboard ${if (keyboard) "open" else "closed"}")
                 hiddenForKeyboard = keyboard
                 setHiddenForFullscreen(v, lp, fullscreen)
