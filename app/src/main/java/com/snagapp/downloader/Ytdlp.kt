@@ -10,8 +10,11 @@ import kotlinx.coroutines.withContext
 
 /** Setup and updates for the bundled yt-dlp (via youtubedl-android). */
 object Ytdlp {
-    /** Check for a yt-dlp update at most this often. YouTube changes often, so keep it short. */
-    private const val UPDATE_INTERVAL_MS = 24L * 60 * 60 * 1000
+    /**
+     * Snag checks for a yt-dlp update each time a link is shared and before each download. A check
+     * in the last 10 minutes counts, so queuing several videos back to back doesn't re-check each.
+     */
+    private const val UPDATE_INTERVAL_MS = 10L * 60 * 1000
 
     /** Only one update at a time; other callers wait for it instead of starting their own. */
     private val updateLock = Mutex()
@@ -27,7 +30,7 @@ object Ytdlp {
         SnagApp.ytdlpInit.await().getOrThrow()
     }
 
-    /** True on a fresh install (never updated) and once a day after that. */
+    /** True on a fresh install (never checked) and when the last check is over 10 minutes old. */
     fun isUpdateDue(): Boolean =
         System.currentTimeMillis() - Prefs.lastYtdlpUpdate >= UPDATE_INTERVAL_MS
 
@@ -38,9 +41,6 @@ object Ytdlp {
      */
     suspend fun updateIfDue(context: Context): String? =
         updateLock.withLock { if (isUpdateDue()) update(context) else null }
-
-    /** Updates yt-dlp now, ignoring the daily interval. Returns a short result for the user. */
-    suspend fun updateNow(context: Context): String = updateLock.withLock { update(context) }
 
     private suspend fun update(context: Context): String =
         runCatching {

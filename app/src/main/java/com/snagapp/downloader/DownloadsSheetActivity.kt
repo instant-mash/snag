@@ -63,6 +63,10 @@ class DownloadsSheetActivity : ComponentActivity() {
                             val path = (item.status as? DownloadStatus.Completed)?.path
                             DownloadManager.shareIntent(path)?.let { startActivity(it) }
                         },
+                        onPlay = { item ->
+                            val path = (item.status as? DownloadStatus.Completed)?.path
+                            DownloadManager.playIntent(path)?.let { runCatching { startActivity(it) } }
+                        },
                         modifier = Modifier.heightIn(max = 480.dp),
                         contentPadding = PaddingValues(start = 20.dp, end = 8.dp, bottom = 24.dp),
                     )
