@@ -14,8 +14,11 @@ object ExportSize {
 }
 
 /**
- * Encoder settings for an export to a target size. Output is a broadly compatible MP4: H.264 Main
- * profile, 8-bit 4:2:0, at most 30 fps, AAC-LC stereo, index at the start (+faststart).
+ * Encoder settings for an export to a target size. Output is a broadly compatible MP4: H.264
+ * 8-bit 4:2:0, at most 30 fps, AAC-LC stereo, index at the start (+faststart).
+ *
+ * With [hardware], video is encoded by the phone's hardware H.264 encoder (much faster); otherwise
+ * by x264 (Main profile) on the CPU with a fast preset.
  *
  * [shortSide] is the target length of the video's shorter edge (height for landscape, width for
  * portrait), so vertical videos aren't shrunk twice.
@@ -24,7 +27,8 @@ data class ExportPlan(
     val shortSide: Int,
     val videoKbps: Int?,
     val audioKbps: Int = AUDIO_KBPS,
-    val x264Preset: String = "medium",
+    val x264Preset: String = "veryfast",
+    val hardware: Boolean = false,
 ) {
     /**
      * yt-dlp format selector. yt-dlp filters can't compare width with height, so allow a source up
@@ -37,20 +41,23 @@ data class ExportPlan(
 
     /** ffmpeg arguments for yt-dlp's VideoConvertor post-processor. */
     fun ffmpegArgs(progressFile: File?): String {
-        val rate =
-            if (videoKbps != null) {
-                "-b:v ${videoKbps}k -maxrate ${videoKbps * 13 / 10}k -bufsize ${videoKbps * 2}k"
+        val video =
+            if (hardware) {
+                // No quality-based mode in hardware; without a duration, a bitrate that suits 480p.
+                hardwareVideoArgs(videoKbps ?: 1500).joinToString(" ")
             } else {
-                "-crf 26" // Duration unknown: quality-based encoding.
+                val rate =
+                    if (videoKbps != null) {
+                        "-b:v ${videoKbps}k -maxrate ${videoKbps * 13 / 10}k -bufsize ${videoKbps * 2}k"
+                    } else {
+                        "-crf 26" // Duration unknown: quality-based encoding.
+                    }
+                "-c:v libx264 -profile:v main -pix_fmt yuv420p -preset $x264Preset $rate"
             }
         val f = "min(1,$shortSide/min(iw,ih))"
-        val scale = "scale=w='trunc(iw*$f/2)*2':h='trunc(ih*$f/2)*2':flags=lanczos"
+        val scale = "scale=w='trunc(iw*$f/2)*2':h='trunc(ih*$f/2)*2'"
         return listOfNotNull(
-                "-c:v libx264",
-                "-profile:v main",
-                "-pix_fmt yuv420p",
-                "-preset $x264Preset",
-                rate,
+                video,
                 "-vf \"$scale\"",
                 "-fpsmax 30",
                 "-c:a aac",
@@ -79,9 +86,20 @@ data class ExportPlan(
         private const val MIN_BITS_PER_PIXEL = 0.08
         private val SHORT_SIDES = listOf(1080, 720, 540, 480, 360, 288, 240, 180, 144)
 
-        fun create(targetMb: Int, durationSeconds: Double?): ExportPlan {
+        /**
+         * Video arguments for the phone's hardware H.264 encoder (ffmpeg's h264_mediacodec). A
+         * keyframe every 2 seconds (60 frames at 30 fps) rather than ffmpeg's default of every 12
+         * frames, which would waste bits at small sizes. Also used by [HardwareEncoder]'s test.
+         */
+        fun hardwareVideoArgs(videoKbps: Int): List<String> =
+            listOf("-c:v", "h264_mediacodec", "-b:v", "${videoKbps}k", "-g", "60", "-pix_fmt", "yuv420p")
+
+        /** Hardware encoders overshoot their bitrate more than x264, so they aim a bit lower. */
+        private const val HARDWARE_SAFETY = 0.9
+
+        fun create(targetMb: Int, durationSeconds: Double?, hardware: Boolean = false): ExportPlan {
             if (durationSeconds == null || durationSeconds <= 0.0) {
-                return ExportPlan(shortSide = 480, videoKbps = null)
+                return ExportPlan(shortSide = 480, videoKbps = null, hardware = hardware)
             }
             val totalKbps = targetMb * 8.0 * 1024.0 * SAFETY / durationSeconds
 
@@ -96,14 +114,11 @@ data class ExportPlan(
                 else AUDIO_KBPS_FALLBACK
             val video = videoKbpsFor(audio)
             val side = shortSideFor(video)
-            // Slower presets compress better; small frames keep them cheap on a phone.
-            val preset =
-                when {
-                    side <= 360 -> "slow"
-                    side <= 720 -> "medium"
-                    else -> "fast"
-                }
-            return ExportPlan(side, video, audio, preset)
+            // x264 only: fast presets keep CPU encoding quick on a phone; small frames can afford a
+            // slightly slower one for better quality at the same size.
+            val preset = if (side <= 360) "faster" else "veryfast"
+            val videoKbps = if (hardware) (video * HARDWARE_SAFETY).toInt() else video
+            return ExportPlan(side, videoKbps, audio, preset, hardware)
         }
 
         private fun shortSideFor(videoKbps: Int): Int =

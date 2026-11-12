@@ -117,6 +117,9 @@ object DownloadManager {
 
     private fun progressFile(id: String) = File(context.cacheDir, "export-progress-$id.txt")
 
+    /** The video info read in the first step, reused by the download so YouTube is only read once. */
+    private fun infoFile(id: String) = File(context.cacheDir, "info-$id.json")
+
     fun enqueue(url: String, audioOnly: Boolean, exportMb: Int) {
         val item =
             DownloadItem(
@@ -162,13 +165,44 @@ object DownloadManager {
         try {
             slots.withPermit {
                 if (get(id)?.status is DownloadStatus.Canceled) return
+                val started = System.currentTimeMillis()
+                fun secs() = "%.1f s".format((System.currentTimeMillis() - started) / 1000.0)
                 Ytdlp.ready()
-                // Never download with an out-of-date yt-dlp: run a due update first (or wait for
-                // one already in progress).
-                Ytdlp.updateIfDue(context)
+                SnagApp.log("download $id: ready after ${secs()} (${get(id)?.url})")
                 setStatus(id, DownloadStatus.FetchingInfo)
-                val files = fetchInfo(id)
-                download(id, files)
+                // Start right away with the yt-dlp Snag has. If it can't read the video (often
+                // because YouTube changed something), update yt-dlp and try once more.
+                val files =
+                    try {
+                        Ytdlp.use { fetchInfo(id) }
+                    } catch (e: Exception) {
+                        if (isCancel(id, e) || !Ytdlp.updateAfterFailure(context)) throw e
+                        SnagApp.log("retrying after yt-dlp update", e)
+                        Ytdlp.use { fetchInfo(id) }
+                    }
+                SnagApp.log("download $id: video info read after ${secs()}")
+                val item = get(id) ?: return
+                val hardware = item.isExporting && HardwareEncoder.available(context)
+                SnagApp.log(
+                    "download $id: " +
+                        when {
+                            item.audioOnly -> "audio"
+                            !item.isExporting -> "original"
+                            hardware -> "export ${item.exportMb} MB, hardware encoder"
+                            else -> "export ${item.exportMb} MB, x264"
+                        }
+                )
+                try {
+                    Ytdlp.use { download(id, files, hardware) }
+                } catch (e: Exception) {
+                    // A phone whose hardware encoder passed the test but failed on a real video:
+                    // switch to x264 for good and redo this one.
+                    if (!hardware || isCancel(id, e) || !isConversionError(id, e)) throw e
+                    SnagApp.log("hardware export failed; retrying with x264", e)
+                    HardwareEncoder.markBroken(context)
+                    Ytdlp.use { download(id, files, hardware = false) }
+                }
+                SnagApp.log("download $id: finished after ${secs()}")
             }
         } catch (e: CancellationException) {
             setStatus(id, DownloadStatus.Canceled)
@@ -180,15 +214,31 @@ object DownloadManager {
         } finally {
             jobs.remove(id)
             progressFile(id).delete()
+            infoFile(id).delete()
         }
     }
+
+    /** The failure happened while converting (ffmpeg), not while downloading. */
+    private fun isConversionError(id: String, e: Throwable): Boolean {
+        val message = e.message.orEmpty()
+        return get(id)?.status is DownloadStatus.Converting ||
+            message.contains("Postprocessing", ignoreCase = true) ||
+            message.contains("Conversion failed", ignoreCase = true)
+    }
+
+    private fun isCancel(id: String, e: Throwable): Boolean =
+        e is CancellationException ||
+            e is YoutubeDL.CanceledException ||
+            get(id)?.status is DownloadStatus.Canceled
 
     /** Reads title, thumbnail, length and how many files will download. Returns the file count. */
     private fun fetchInfo(id: String): Int {
         val item = get(id) ?: throw CancellationException()
         val request = baseRequest(item, plan = null, progressFile = null).apply { addOption("-J") }
         val response = YoutubeDL.getInstance().execute(request, "$id-info", null)
-        val json = JSONObject(response.out.trim().lines().last { it.startsWith("{") })
+        val line = response.out.trim().lines().last { it.startsWith("{") }
+        val json = JSONObject(line)
+        runCatching { infoFile(id).writeText(line) }
         val files = json.optJSONArray("requested_formats")?.length()?.takeIf { it > 0 } ?: 1
         set(id) {
             it.copy(
@@ -202,11 +252,13 @@ object DownloadManager {
         return files
     }
 
-    private suspend fun download(id: String, files: Int) {
+    private suspend fun download(id: String, files: Int, hardware: Boolean) {
         val item = get(id) ?: return
         val progressFile = progressFile(id).apply { delete() }
-        val plan = if (item.isExporting) ExportPlan.create(item.exportMb, item.durationSeconds) else null
-        val request = baseRequest(item, plan, progressFile)
+        val plan =
+            if (item.isExporting) ExportPlan.create(item.exportMb, item.durationSeconds, hardware)
+            else null
+        val info = infoFile(id).takeIf { it.exists() }
 
         setStatus(id, DownloadStatus.Downloading(-1f, 0, files))
         var filesDone = 0
@@ -228,16 +280,37 @@ object DownloadManager {
                 }
             } else null
 
-        try {
-            YoutubeDL.getInstance().execute(request, id) { percent, _, _ ->
-                val p = (percent / 100f)
-                if (p < 0f) return@execute
+        val onProgress: (Float, Long, String) -> Unit = { percent, _, _ ->
+            val p = (percent / 100f)
+            if (p >= 0f) {
                 // yt-dlp restarts at 0% for each file (e.g. video, then audio).
                 if (p < last - 0.5f) filesDone++
                 last = p
                 if (get(id)?.status is DownloadStatus.Downloading) {
                     setStatus(id, DownloadStatus.Downloading(p, filesDone.coerceAtMost(files - 1), files))
                 }
+            }
+        }
+
+        try {
+            // Download from the info already read (--load-info-json), so yt-dlp doesn't read the
+            // YouTube page a second time. If that fails, fall back to the link itself.
+            val fromInfo =
+                info != null &&
+                    runCatching {
+                            YoutubeDL.getInstance()
+                                .execute(baseRequest(item, plan, progressFile, info), id, onProgress)
+                        }
+                        .onFailure { e ->
+                            // Retrying from the link only helps if reading the saved info failed.
+                            if (isCancel(id, e) || isConversionError(id, e)) throw e
+                            SnagApp.log("download from saved info failed; retrying from link", e)
+                        }
+                        .isSuccess
+            if (!fromInfo) {
+                filesDone = 0
+                last = 0f
+                YoutubeDL.getInstance().execute(baseRequest(item, plan, progressFile), id, onProgress)
             }
         } finally {
             poller?.cancel()
@@ -248,13 +321,21 @@ object DownloadManager {
         setStatus(id, DownloadStatus.Completed(output?.absolutePath))
     }
 
-    private fun baseRequest(item: DownloadItem, plan: ExportPlan?, progressFile: File?): YoutubeDLRequest =
-        YoutubeDLRequest(item.url).apply {
+    private fun baseRequest(
+        item: DownloadItem,
+        plan: ExportPlan?,
+        progressFile: File?,
+        info: File? = null,
+    ): YoutubeDLRequest =
+        (if (info != null) YoutubeDLRequest(emptyList<String>()) else YoutubeDLRequest(item.url)).apply {
+            if (info != null) addOption("--load-info-json", info.absolutePath)
             addOption("--no-playlist")
             addOption("--no-mtime")
             // Rank yt-dlp's `lang` first so the original audio track wins over dubbed or
             // AI-translated ones (yt-dlp: "original language preferred").
-            addOption("-S", "lang")
+            // Exports also prefer H.264 sources: they decode much faster than VP9/AV1 on a phone,
+            // and the video is re-encoded smaller anyway.
+            addOption("-S", if (item.isExporting) "lang,vcodec:h264" else "lang")
             when {
                 item.audioOnly -> {
                     addOption("-f", "ba/b")

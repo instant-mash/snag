@@ -28,6 +28,16 @@ object Prefs {
         get() = prefs.getString("host_package", null)
         set(value) = prefs.edit().putString("host_package", value).apply()
 
+    /** Hardware encoder test result: "<phone build>|<ffmpeg version>=yes|no". */
+    var hardwareEncoder: String?
+        get() = prefs.getString("hardware_encoder", null)
+        set(value) = prefs.edit().putString("hardware_encoder", value).apply()
+
+    /** ffmpeg's output from a failed hardware encoder test, for the nerd stats screen. */
+    var hardwareEncoderDetail: String?
+        get() = prefs.getString("hardware_encoder_detail", null)
+        set(value) = prefs.edit().putString("hardware_encoder_detail", value).apply()
+
     /** Whether Snag already opened the "Display over other apps" settings screen once. */
     var overlayPrompted: Boolean
         get() = prefs.getBoolean("overlay_prompted", false)

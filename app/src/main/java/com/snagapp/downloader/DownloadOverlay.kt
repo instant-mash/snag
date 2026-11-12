@@ -148,13 +148,17 @@ object DownloadOverlay {
                 }
         val view = BubbleView(context)
         view.setOnTouchListener(DragListener(lp))
-        // Hide while the app on screen is full screen (status bar hidden), e.g. YouTube videos.
-        // Android 11+ reports bar visibility to every window; older versions only infer it from
+        // Hide while the app on screen is full screen (status bar hidden), e.g. YouTube videos,
+        // and while the keyboard is open (e.g. writing a comment). Android 11+ reports bar and
+        // keyboard visibility to windows through insets; older versions only infer them from
         // window overlap, which this small window never has, so it's skipped there.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(view) { v, insets ->
-                val fullscreen =
-                    !insets.isVisible(androidx.core.view.WindowInsetsCompat.Type.statusBars())
+                val types = androidx.core.view.WindowInsetsCompat.Type
+                val fullscreen = !insets.isVisible(types.statusBars())
+                val keyboard = insets.isVisible(types.ime())
+                if (keyboard != hiddenForKeyboard) SnagApp.log("bubble: keyboard ${if (keyboard) "open" else "closed"}")
+                hiddenForKeyboard = keyboard
                 setHiddenForFullscreen(v, lp, fullscreen)
                 insets
             }
@@ -169,6 +173,7 @@ object DownloadOverlay {
 
     private var hiddenForFullscreen = false
     private var hiddenForOtherApp = false
+    private var hiddenForKeyboard = false
     private var hidden = false
 
     /** How often to check which app is on screen while the bubble exists. */
@@ -198,7 +203,7 @@ object DownloadOverlay {
 
     /** Makes the bubble invisible and lets touches pass through while it shouldn't be seen. */
     private fun applyHidden(view: View, lp: WindowManager.LayoutParams) {
-        val hide = hiddenForFullscreen || hiddenForOtherApp
+        val hide = hiddenForFullscreen || hiddenForOtherApp || hiddenForKeyboard
         if (hide == hidden) return
         hidden = hide
         // Disappear at once; fade back in.
@@ -220,6 +225,7 @@ object DownloadOverlay {
         mainHandler.removeCallbacks(watchForegroundApp)
         hiddenForFullscreen = false
         hiddenForOtherApp = false
+        hiddenForKeyboard = false
         hidden = false
         bubble?.let { view ->
             view.stopSpinning()

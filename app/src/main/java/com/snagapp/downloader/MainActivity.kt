@@ -5,6 +5,8 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -20,6 +22,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -27,6 +30,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import com.snagapp.downloader.ui.DownloadsList
+import com.snagapp.downloader.ui.NerdStatsSheet
 import com.snagapp.downloader.ui.OverlaySettings
 import com.snagapp.downloader.ui.OverlaySetupCard
 import com.snagapp.downloader.ui.SnagTheme
@@ -36,6 +40,9 @@ class MainActivity : ComponentActivity() {
     /** Whether "Display over other apps" is on; re-checked whenever the screen comes back. */
     private var overlayGranted by mutableStateOf(true)
     private var usageGranted by mutableStateOf(true)
+    private var showNerdStats by mutableStateOf(false)
+    private var titleTaps = 0
+    private var lastTitleTap = 0L
 
     /** Saved details of the last crash, shown with a Copy button until dismissed. */
     private var lastCrash by mutableStateOf<String?>(null)
@@ -51,7 +58,25 @@ class MainActivity : ComponentActivity() {
                 Scaffold(
                     topBar = {
                         TopAppBar(
-                            title = { Text("Snag") },
+                            // Hidden: tap the title three times for nerd stats.
+                            title = {
+                                Text(
+                                    "Snag",
+                                    modifier =
+                                        Modifier.clickable(
+                                            interactionSource = remember { MutableInteractionSource() },
+                                            indication = null,
+                                        ) {
+                                            val now = System.currentTimeMillis()
+                                            titleTaps = if (now - lastTitleTap < 600) titleTaps + 1 else 1
+                                            lastTitleTap = now
+                                            if (titleTaps >= 3) {
+                                                titleTaps = 0
+                                                showNerdStats = true
+                                            }
+                                        },
+                                )
+                            },
                             actions = {
                                 IconButton(onClick = { DownloadManager.openDownloadFolder(this@MainActivity) }) {
                                     Icon(
@@ -105,6 +130,7 @@ class MainActivity : ComponentActivity() {
                         )
                     }
                 }
+                if (showNerdStats) NerdStatsSheet(onDismiss = { showNerdStats = false })
             }
         }
     }
