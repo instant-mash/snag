@@ -4,20 +4,32 @@ import android.content.Context
 import com.yausername.ffmpeg.FFmpeg
 import com.yausername.youtubedl_android.YoutubeDL
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
-/** Setup and updates for the bundled yt-dlp (via youtubedl-android). */
+/**
+ * Setup and updates for the bundled yt-dlp (via youtubedl-android).
+ *
+ * Updates never hold up a download on their own: Snag checks for one in the background (at start
+ * and when a link is shared, at most every 10 minutes) and downloads go ahead with the yt-dlp it
+ * has. If a download can't read the video, Snag updates right then and tries once more. yt-dlp's
+ * files can't be swapped while it runs, so an update waits for running downloads to finish, and a
+ * download that starts mid-update waits for the update.
+ */
 object Ytdlp {
-    /**
-     * Snag checks for a yt-dlp update each time a link is shared and before each download. A check
-     * in the last 10 minutes counts, so queuing several videos back to back doesn't re-check each.
-     */
     private const val UPDATE_INTERVAL_MS = 10L * 60 * 1000
 
-    /** Only one update at a time; other callers wait for it instead of starting their own. */
-    private val updateLock = Mutex()
+    /** After a failed check, try again this soon rather than a full interval later. */
+    private const val RETRY_AFTER_FAILURE_MS = 2L * 60 * 1000
+
+    /** Guards [running] and is held for the whole of an update. */
+    private val lock = Mutex()
+
+    /** yt-dlp runs in progress (guarded by [lock]). */
+    private var running = 0
 
     fun init(context: Context): Result<Unit> = runCatching {
         YoutubeDL.init(context)
@@ -30,33 +42,54 @@ object Ytdlp {
         SnagApp.ytdlpInit.await().getOrThrow()
     }
 
-    /** True on a fresh install (never checked) and when the last check is over 10 minutes old. */
-    fun isUpdateDue(): Boolean =
+    private fun isUpdateDue(): Boolean =
         System.currentTimeMillis() - Prefs.lastYtdlpUpdate >= UPDATE_INTERVAL_MS
 
-    /**
-     * Updates yt-dlp to the latest nightly (which gets YouTube fixes first) if an update is due.
-     * Waits for an update already in progress. Returns a short result for the user, or null when no
-     * update was needed. A failed update leaves the update due, so the next caller tries again.
-     */
-    suspend fun updateIfDue(context: Context): String? =
-        updateLock.withLock { if (isUpdateDue()) update(context) else null }
+    /** Runs [block] (a yt-dlp call), first waiting for any update in progress. */
+    suspend fun <T> use(block: suspend () -> T): T {
+        ready()
+        lock.withLock { running++ }
+        try {
+            return block()
+        } finally {
+            withContext(NonCancellable) { lock.withLock { running-- } }
+        }
+    }
 
-    private suspend fun update(context: Context): String =
-        runCatching {
-                ready()
-                val status =
-                    withContext(Dispatchers.IO) {
-                        YoutubeDL.getInstance()
-                            .updateYoutubeDL(context.applicationContext, YoutubeDL.UpdateChannel.NIGHTLY)
-                    }
-                Prefs.lastYtdlpUpdate = System.currentTimeMillis()
-                val v = withContext(Dispatchers.IO) { version(context) } ?: "unknown version"
-                if (status == YoutubeDL.UpdateStatus.DONE) "Updated to $v"
-                else "Already up to date ($v)"
-            }
-            .onFailure { SnagApp.log("yt-dlp update failed", it) }
-            .getOrElse { "Update failed: ${it.message ?: it}" }
+    /** Checks for an update in the background if one is due; never blocks the caller. */
+    fun updateInBackground(context: Context) {
+        if (!isUpdateDue()) return
+        SnagApp.appScope.launch(Dispatchers.IO) { update(context, force = false) }
+    }
+
+    /**
+     * Called when yt-dlp couldn't read a video: updates now (unless another download is running or
+     * a check just happened). Returns true if a newer yt-dlp was installed, so it's worth retrying.
+     */
+    suspend fun updateAfterFailure(context: Context): Boolean = update(context, force = true)
+
+    private suspend fun update(context: Context, force: Boolean): Boolean =
+        lock.withLock {
+            if (running > 0) return@withLock false
+            val sinceLast = System.currentTimeMillis() - Prefs.lastYtdlpUpdate
+            if (if (force) sinceLast < 60_000L else !isUpdateDue()) return@withLock false
+            runCatching {
+                    ready()
+                    val status =
+                        withContext(Dispatchers.IO) {
+                            YoutubeDL.getInstance()
+                                .updateYoutubeDL(context.applicationContext, YoutubeDL.UpdateChannel.NIGHTLY)
+                        }
+                    Prefs.lastYtdlpUpdate = System.currentTimeMillis()
+                    status == YoutubeDL.UpdateStatus.DONE
+                }
+                .onFailure {
+                    SnagApp.log("yt-dlp update failed", it)
+                    Prefs.lastYtdlpUpdate =
+                        System.currentTimeMillis() - UPDATE_INTERVAL_MS + RETRY_AFTER_FAILURE_MS
+                }
+                .getOrDefault(false)
+        }
 
     fun version(context: Context): String? =
         runCatching { YoutubeDL.getInstance().version(context.applicationContext) }.getOrNull()

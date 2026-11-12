@@ -184,15 +184,11 @@ internal fun DownloadSheetContent(
     val context = androidx.compose.ui.platform.LocalContext.current
     var audioOnly by remember { mutableStateOf(Prefs.audioOnly) }
     var exportMb by remember { mutableIntStateOf(Prefs.exportSizeMb) }
-    var updating by remember { mutableStateOf(Ytdlp.isUpdateDue()) }
-
-    // Check for a yt-dlp update every time a link is shared (YouTube breaks old versions). The
-    // Download button stays disabled, reading "Updating yt-dlp…", until the check finishes.
+    // Check for a yt-dlp update in the background while the sheet is open (YouTube breaks old
+    // versions). Downloading never waits for this check; see Ytdlp.
     LaunchedEffect(Unit) {
-        if (updating) {
-            Ytdlp.updateIfDue(context)
-            updating = false
-        }
+        Ytdlp.updateInBackground(context)
+        HardwareEncoder.start(context)
     }
 
         Column(modifier = Modifier.padding(horizontal = 20.dp).padding(bottom = 24.dp)) {
@@ -260,9 +256,7 @@ internal fun DownloadSheetContent(
             ) {
                 OutlinedButton(onClick = onDismiss) { Text("Cancel") }
                 Spacer(Modifier.width(12.dp))
-                Button(onClick = { onDownload(audioOnly, exportMb) }, enabled = !updating) {
-                    Text(if (updating) "Updating yt-dlp…" else "Download")
-                }
+                Button(onClick = { onDownload(audioOnly, exportMb) }) { Text("Download") }
             }
         }
 }
