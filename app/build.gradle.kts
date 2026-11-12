@@ -107,6 +107,10 @@ dependencies {
     implementation("androidx.compose.material:material-icons-core")
 
     implementation("androidx.activity:activity-compose:1.10.1")
+    // Lifecycle pieces the overlay downloads panel uses to host Compose outside an activity.
+    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:2.8.7")
+    implementation("androidx.savedstate:savedstate-ktx:1.2.1")
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("io.coil-kt:coil-compose:2.5.0")

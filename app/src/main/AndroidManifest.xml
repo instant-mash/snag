@@ -65,15 +65,6 @@
             </intent-filter>
         </activity>
 
-        <!-- Downloads list opened from the floating icon, shown over the current app. -->
-        <activity
-            android:name=".DownloadsSheetActivity"
-            android:excludeFromRecents="true"
-            android:exported="false"
-            android:launchMode="singleInstance"
-            android:taskAffinity=""
-            android:theme="@style/Theme.Snag.Transparent" />
-
         <!-- Guide for turning on "Display over other apps", shown over the current app. -->
         <activity
             android:name=".OverlaySetupActivity"
