@@ -136,6 +136,11 @@ object DownloadManager {
         set(id) { if (it.isActive) it.copy(status = DownloadStatus.Canceled) else it }
     }
 
+    /** Re-sends the current list to the floating icon (e.g. right after its permission is granted). */
+    fun refreshOverlay() {
+        DownloadOverlay.update(_items.value)
+    }
+
     /** Removes finished, failed and canceled downloads from the list. */
     fun clearFinished() {
         _items.update { list -> list.filter { it.isActive } }

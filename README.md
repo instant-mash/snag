@@ -11,13 +11,13 @@ A small Android video and audio downloader built on [yt-dlp](https://github.com/
 - **Export sizes:** Original, 10, 20, 50, 100, 500 MB. Original keeps the best download as-is. A size re-encodes to MP4 (H.264 Main, yuv420p, max 30 fps, AAC-LC stereo, `+faststart`) that fits the size. Audio stays at 192 kbps unless that would push the video below 240p, then 128 kbps. Resolution is chosen from bits per pixel, so it drops before the picture turns blocky.
 - **Audio downloads** are saved as M4A (AAC, 192 kbps).
 - **Original audio track.** yt-dlp's `lang` sort field is always ranked first, so the original language wins over dubbed or AI-translated tracks.
-- **Floating download icon** over other apps while downloading. The ring shows the average progress of all active downloads (for exports, downloading is the first half and converting the second, read from ffmpeg's `-progress` output); a badge shows how many are in progress. Tap it to see the downloads sheet; when done, tap to share the file. Drag to move, drag to the bottom to dismiss. Needs **Display over other apps** (Snag opens that setting once).
+- **Floating download icon** over other apps while downloading. The ring shows the average progress of all active downloads (for exports, downloading is the first half and converting the second, read from ffmpeg's `-progress` output); a badge shows how many are in progress. Tap it to see the downloads sheet; when done, tap to share the file. Drag to move, drag to the bottom to dismiss. Needs **Display over other apps**; Snag guides you through turning it on.
 - **yt-dlp stays current.** The download sheet updates yt-dlp (nightly) when the last update is more than a day old.
 - **No download notifications.** Android requires one notice for the background download service; without notification permission it only appears in the Task Manager.
 
 ## Install notes
 
-Android blocks some permissions, including *Display over other apps*, for apps installed from an APK. To allow it: **Settings → Apps → Snag → ⋮ → Allow restricted settings**, then turn on **Display over other apps**.
+The floating icon needs **Display over other apps**. Snag shows a setup guide (on the first download, and as a card on the main screen until it's done) with buttons that open the right Android screens. Android blocks that permission for some installed APKs until **Allow restricted settings** is turned on (App info → ⋮), and the guide walks through that step too.
 
 ## Building
 
