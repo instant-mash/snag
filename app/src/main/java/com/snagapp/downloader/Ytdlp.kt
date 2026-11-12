@@ -12,6 +12,7 @@ object Ytdlp {
     fun init(context: Context): Result<Unit> = runCatching {
         YoutubeDL.init(context)
         FFmpeg.init(context)
+        Unit
     }.onFailure { SnagApp.log("yt-dlp init failed", it) }
 
     /** Waits until yt-dlp is unpacked and ready; throws if setup failed. */
