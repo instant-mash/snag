@@ -308,19 +308,57 @@ object DownloadManager {
             ?.trim()
             ?: (e.message ?: "Download failed").lines().firstOrNull().orEmpty()
 
-    /** Share sheet intent for a finished file, or null if it can't be shared. */
-    fun shareIntent(path: String?): Intent? {
+    /** Content URI and MIME type that other apps can open for a finished file. */
+    private fun shareableUri(path: String?): Pair<android.net.Uri, String>? {
         val file = path?.let(::File)?.takeIf { it.exists() } ?: return null
         val uri =
             runCatching {
-                    FileProvider.getUriForFile(
-                        context,
-                        "${context.packageName}.provider",
-                        file,
-                    )
+                    FileProvider.getUriForFile(context, "${context.packageName}.provider", file)
                 }
                 .getOrNull() ?: return null
-        val mime = context.contentResolver.getType(uri) ?: if (file.extension == "m4a") "audio/*" else "video/*"
+        val mime =
+            context.contentResolver.getType(uri)
+                ?: if (file.extension.lowercase() in setOf("m4a", "mp3", "opus", "ogg")) "audio/*"
+                else "video/*"
+        return uri to mime
+    }
+
+    /**
+     * Opens Download/Snag in the file manager. Android has no standard "open this folder" request,
+     * so this asks for the folder as a document directory (handled by Android's Files app and
+     * many file managers) and falls back to Android's Downloads view.
+     */
+    fun openDownloadFolder(from: Context) {
+        downloadDir // make sure the folder exists
+        val folder =
+            android.provider.DocumentsContract.buildDocumentUri(
+                "com.android.externalstorage.documents",
+                "primary:${Environment.DIRECTORY_DOWNLOADS}/Snag",
+            )
+        val viewFolder =
+            Intent(Intent.ACTION_VIEW)
+                .setDataAndType(folder, android.provider.DocumentsContract.Document.MIME_TYPE_DIR)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        val viewDownloads =
+            Intent(android.app.DownloadManager.ACTION_VIEW_DOWNLOADS)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching { from.startActivity(viewFolder) }
+            .recoverCatching { from.startActivity(viewDownloads) }
+            .onFailure { SnagApp.log("no file manager to open", it) }
+    }
+
+    /** Opens a finished file in the default video or music player. */
+    fun playIntent(path: String?): Intent? {
+        val (uri, mime) = shareableUri(path) ?: return null
+        return Intent(Intent.ACTION_VIEW)
+            .setDataAndType(uri, mime)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+
+    /** Share sheet intent for a finished file, or null if it can't be shared. */
+    fun shareIntent(path: String?): Intent? {
+        val (uri, mime) = shareableUri(path) ?: return null
         val send =
             Intent(Intent.ACTION_SEND).apply {
                 setType(mime)

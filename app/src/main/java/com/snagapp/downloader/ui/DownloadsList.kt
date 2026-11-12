@@ -3,6 +3,7 @@ package com.snagapp.downloader.ui
 import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -16,7 +17,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -24,6 +28,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -45,6 +53,7 @@ fun DownloadsList(
     items: List<DownloadItem>,
     onCancel: (DownloadItem) -> Unit,
     onShare: (DownloadItem) -> Unit,
+    onPlay: (DownloadItem) -> Unit,
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(0.dp),
     emptyText: String = "No downloads right now.",
@@ -61,24 +70,40 @@ fun DownloadsList(
     }
     LazyColumn(modifier = modifier, contentPadding = contentPadding) {
         items(visible, key = { it.id }) { item ->
-            DownloadRow(item = item, onCancel = { onCancel(item) }, onShare = { onShare(item) })
+            DownloadRow(
+                item = item,
+                onCancel = { onCancel(item) },
+                onShare = { onShare(item) },
+                onPlay = { onPlay(item) },
+            )
         }
     }
 }
 
 @Composable
-private fun DownloadRow(item: DownloadItem, onCancel: () -> Unit, onShare: () -> Unit) {
+private fun DownloadRow(
+    item: DownloadItem,
+    onCancel: () -> Unit,
+    onShare: () -> Unit,
+    onPlay: () -> Unit,
+) {
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
     val failed = item.status as? DownloadStatus.Failed
-    // Tap a failed download to copy yt-dlp's full error.
+    val done = item.status is DownloadStatus.Completed
+    var menuOpen by remember { mutableStateOf(false) }
+    // Tap a finished download for Play / Share; tap a failed one to copy yt-dlp's full error.
     val rowModifier =
-        if (failed != null)
-            Modifier.clickable {
-                clipboard.setText(AnnotatedString("${item.url}\n${failed.details}"))
-                Toast.makeText(context, "Error copied", Toast.LENGTH_SHORT).show()
-            }
-        else Modifier
+        when {
+            done -> Modifier.clickable { menuOpen = true }
+            failed != null ->
+                Modifier.clickable {
+                    clipboard.setText(AnnotatedString("${item.url}\n${failed.details}"))
+                    Toast.makeText(context, "Error copied", Toast.LENGTH_SHORT).show()
+                }
+            else -> Modifier
+        }
+    Box {
     Row(
         modifier = rowModifier.fillMaxWidth().padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -138,6 +163,25 @@ private fun DownloadRow(item: DownloadItem, onCancel: () -> Unit, onShare: () ->
                     Icon(Icons.Outlined.Close, contentDescription = "Cancel")
                 }
         }
+    }
+    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+        DropdownMenuItem(
+            text = { Text("Play") },
+            leadingIcon = { Icon(Icons.Outlined.PlayArrow, contentDescription = null) },
+            onClick = {
+                menuOpen = false
+                onPlay()
+            },
+        )
+        DropdownMenuItem(
+            text = { Text("Share") },
+            leadingIcon = { Icon(Icons.Outlined.Share, contentDescription = null) },
+            onClick = {
+                menuOpen = false
+                onShare()
+            },
+        )
+    }
     }
 }
 
