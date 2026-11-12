@@ -29,9 +29,9 @@ import kotlin.math.min
  *   badge with how many are in progress. Each download's progress covers its whole job: for MP4
  *   exports, downloading is the first half and converting the second. The ring turns amber when
  *   every active download is converting, and spins only while none has a number yet.
- * - Done: green check (with a count for several) for a few seconds, then back to the idle arrow.
- * - Failed (any download in the group failed): red "!" for a few seconds, then the idle arrow.
- * - Idle: the download arrow, no ring; stays until dragged away.
+ * - Done: green check (with a count for several) for a few seconds, then the idle folder.
+ * - Failed (any download in the group failed): red "!" for a few seconds, then the idle folder.
+ * - Idle: a folder icon, no ring; stays until dragged away.
  * - Any tap opens the downloads panel. Rests near the bottom-right corner; drag to move (snaps to
  *   the nearest side); drag to the very bottom of the screen to dismiss.
  *
@@ -172,7 +172,7 @@ object DownloadOverlay {
     private var hidden = false
 
     /** How often to check which app is on screen while the bubble exists. */
-    private const val WATCH_MS = 1_000L
+    private const val WATCH_MS = 250L
 
     /**
      * Hides the bubble whenever the app on screen isn't the one that sent the link (e.g. YouTube
@@ -201,7 +201,9 @@ object DownloadOverlay {
         val hide = hiddenForFullscreen || hiddenForOtherApp
         if (hide == hidden) return
         hidden = hide
-        view.animate().alpha(if (hide) 0f else 1f).setDuration(150).start()
+        // Disappear at once; fade back in.
+        view.animate().cancel()
+        if (hide) view.alpha = 0f else view.animate().alpha(1f).setDuration(150).start()
         lp.flags =
             if (hide) lp.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
             else lp.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
@@ -427,6 +429,10 @@ object DownloadOverlay {
 
         /** Same download arrow as the app icon. */
         private val appGlyph = context.getDrawable(R.drawable.ic_glyph)
+
+        /** Folder shown while nothing is downloading (a tap opens the downloads panel). */
+        private val folderGlyph =
+            context.getDrawable(R.drawable.ic_folder)?.mutate()?.apply { setTint(0xFFFFFFFF.toInt()) }
         private val arcRect = RectF()
         private val path = Path()
 
@@ -535,6 +541,17 @@ object DownloadOverlay {
         }
 
         private fun drawGlyph(canvas: Canvas, cx: Float, cy: Float, radius: Float) {
+            if (mode == Mode.Idle && folderGlyph != null) {
+                val half = (radius * 0.46f).toInt()
+                folderGlyph.setBounds(
+                    (cx - half).toInt(),
+                    (cy - half).toInt(),
+                    (cx + half).toInt(),
+                    (cy + half).toInt(),
+                )
+                folderGlyph.draw(canvas)
+                return
+            }
             if ((mode == Mode.Running || mode == Mode.Idle) && appGlyph != null) {
                 // The icon's glyph fills about half of its 108-unit canvas; scale it to the bubble.
                 val half = radius.toInt()
