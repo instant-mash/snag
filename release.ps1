@@ -107,6 +107,18 @@ if (-not $NoZip) {
     if (-not (Test-Path $Zip)) { Fail "Zip not found: $Zip" }
     Write-Host "Applying $Zip" -ForegroundColor Cyan
     Expand-Archive -Force -Path $Zip -DestinationPath $root
+    # The zip lists files that were removed from the project; delete them too.
+    $deletedList = Join-Path $root ".deleted-files.txt"
+    if (Test-Path $deletedList) {
+        Get-Content $deletedList | Where-Object { $_.Trim() } | ForEach-Object {
+            $target = Join-Path $root ($_.Trim() -replace '/', '\')
+            if (Test-Path $target) {
+                Remove-Item -Force $target
+                Write-Host "Removed $($_.Trim())" -ForegroundColor Yellow
+            }
+        }
+        Remove-Item -Force $deletedList
+    }
 }
 
 Invoke-Git add -A

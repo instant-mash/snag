@@ -172,21 +172,61 @@ object DownloadOverlay {
         hide()
     }
 
-    /** Any tap opens the downloads panel. */
+    /** A tap opens the downloads panel, or closes it if it's already open. */
     private fun onTap() {
-        if (bubble != null) openDownloadsSheet()
+        if (bubble == null) return
+        if (DownloadsPanel.isShowing) DownloadsPanel.close() else openDownloadsSheet()
     }
 
-    /** Bottom sheet listing downloads and their progress, shown over the current app. */
-    private fun openDownloadsSheet() {
-        runCatching {
-                context.startActivity(
-                    Intent(context, DownloadsSheetActivity::class.java)
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                    noAnimationOptions(context),
-                )
+    /** Where the bubble was before moving out of the panel's way. */
+    private var restingY: Int? = null
+    private var mover: android.animation.ValueAnimator? = null
+
+    /**
+     * Moves the bubble up so it sits just above the downloads panel, whose top edge is at
+     * [panelTopPx] (screen pixels), and brings it above the panel's dimmed background.
+     */
+    fun moveAbovePanel(panelTopPx: Int) {
+        val view = bubble ?: return
+        val lp = params ?: return
+        if (restingY == null) {
+            restingY = lp.y
+            // Re-add the bubble once so it's drawn above the panel window.
+            runCatching {
+                windowManager.removeView(view)
+                windowManager.addView(view, lp)
             }
-            .onFailure { openApp() }
+        }
+        val target = (panelTopPx - lp.height - dp(12f)).coerceAtLeast(dp(24f))
+        animateY(target)
+    }
+
+    /** Returns the bubble to where it was before the panel opened. */
+    fun restoreFromPanel() {
+        val y = restingY ?: return
+        restingY = null
+        animateY(y)
+    }
+
+    private fun animateY(target: Int) {
+        val view = bubble ?: return
+        val lp = params ?: return
+        mover?.cancel()
+        mover =
+            android.animation.ValueAnimator.ofInt(lp.y, target).apply {
+                duration = 220
+                addUpdateListener {
+                    lp.y = it.animatedValue as Int
+                    runCatching { windowManager.updateViewLayout(view, lp) }
+                }
+                start()
+            }
+    }
+
+    /** Downloads panel, drawn as an overlay so no app window opens or animates. */
+    private fun openDownloadsSheet() {
+        DownloadsPanel.show()
+        if (!DownloadsPanel.isShowing) openApp()
     }
 
     private fun openApp() {
