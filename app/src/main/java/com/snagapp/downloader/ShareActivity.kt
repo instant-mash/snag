@@ -108,10 +108,14 @@ private fun DownloadSheet(
     var exportMb by remember { mutableIntStateOf(Prefs.exportSizeMb) }
     var updating by remember { mutableStateOf(Ytdlp.isUpdateDue()) }
 
-    // Keep yt-dlp current: YouTube breaks old versions. Download waits until this finishes.
+    // Keep yt-dlp current: YouTube breaks old versions. Download waits until this finishes, and
+    // toasts show the start and the result.
     LaunchedEffect(Unit) {
         if (updating) {
-            Ytdlp.updateIfDue(context)
+            Toast.makeText(context, "Updating yt-dlp…", Toast.LENGTH_SHORT).show()
+            // Null means another update (e.g. the one started at app launch) just finished it.
+            val result = Ytdlp.updateIfDue(context) ?: "up to date"
+            Toast.makeText(context, "yt-dlp: $result", Toast.LENGTH_LONG).show()
             updating = false
         }
     }
