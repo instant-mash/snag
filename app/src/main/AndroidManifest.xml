@@ -10,6 +10,11 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Floating download icon over other apps. -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <!-- Usage access (turned on by the user in Settings): lets the floating icon show only while
+         the app that sent the link is on screen. -->
+    <uses-permission
+        android:name="android.permission.PACKAGE_USAGE_STATS"
+        tools:ignore="ProtectedPermissions" />
     <!-- Android 9 and older need this to save into Download/. -->
     <uses-permission
         android:name="android.permission.WRITE_EXTERNAL_STORAGE"

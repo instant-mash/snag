@@ -35,6 +35,9 @@ import kotlin.math.min
  * - Any tap opens the downloads panel. Rests near the bottom-right corner; drag to move (snaps to
  *   the nearest side); drag to the very bottom of the screen to dismiss.
  *
+ * Shows only while the app that sent the link (e.g. YouTube ReVanced) is on screen, when Usage
+ * access is on; otherwise it shows over every app.
+ *
  * Needs the "Display over other apps" permission (SYSTEM_ALERT_WINDOW). Snag opens its setup guide
  * once on the first download; without the permission the overlay simply doesn't show.
  */
@@ -159,18 +162,48 @@ object DownloadOverlay {
         windowManager.addView(view, lp)
         bubble = view
         params = lp
+        mainHandler.removeCallbacks(watchForegroundApp)
+        watchForegroundApp.run()
         return view
     }
 
     private var hiddenForFullscreen = false
+    private var hiddenForOtherApp = false
+    private var hidden = false
 
-    /** Makes the bubble invisible and lets touches pass through while an app is full screen. */
-    private fun setHiddenForFullscreen(view: View, lp: WindowManager.LayoutParams, hidden: Boolean) {
-        if (hidden == hiddenForFullscreen) return
-        hiddenForFullscreen = hidden
-        view.animate().alpha(if (hidden) 0f else 1f).setDuration(150).start()
+    /** How often to check which app is on screen while the bubble exists. */
+    private const val WATCH_MS = 1_000L
+
+    /**
+     * Hides the bubble whenever the app on screen isn't the one that sent the link (e.g. YouTube
+     * ReVanced). Needs Usage access; without it, or before any link was shared, it always shows.
+     */
+    private val watchForegroundApp =
+        object : Runnable {
+            override fun run() {
+                val view = bubble ?: return
+                val lp = params ?: return
+                val host = Prefs.hostPackage
+                val current = if (host != null) ForegroundApp.current(context) else null
+                hiddenForOtherApp = host != null && current != null && current != host
+                applyHidden(view, lp)
+                mainHandler.postDelayed(this, WATCH_MS)
+            }
+        }
+
+    private fun setHiddenForFullscreen(view: View, lp: WindowManager.LayoutParams, hide: Boolean) {
+        hiddenForFullscreen = hide
+        applyHidden(view, lp)
+    }
+
+    /** Makes the bubble invisible and lets touches pass through while it shouldn't be seen. */
+    private fun applyHidden(view: View, lp: WindowManager.LayoutParams) {
+        val hide = hiddenForFullscreen || hiddenForOtherApp
+        if (hide == hidden) return
+        hidden = hide
+        view.animate().alpha(if (hide) 0f else 1f).setDuration(150).start()
         lp.flags =
-            if (hidden) lp.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+            if (hide) lp.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
             else lp.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
         runCatching { windowManager.updateViewLayout(view, lp) }
     }
@@ -182,7 +215,10 @@ object DownloadOverlay {
         else WindowManager.LayoutParams.TYPE_PHONE
 
     private fun hide() {
+        mainHandler.removeCallbacks(watchForegroundApp)
         hiddenForFullscreen = false
+        hiddenForOtherApp = false
+        hidden = false
         bubble?.let { view ->
             view.stopSpinning()
             runCatching { windowManager.removeView(view) }
