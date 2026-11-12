@@ -10,7 +10,6 @@ import android.graphics.Path
 import android.graphics.PixelFormat
 import android.graphics.RectF
 import android.graphics.Typeface
-import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import android.util.Log
@@ -20,7 +19,6 @@ import android.view.View
 import android.view.ViewConfiguration
 import android.view.WindowManager
 import android.view.animation.LinearInterpolator
-import android.widget.Toast
 import kotlin.math.abs
 import kotlin.math.min
 
@@ -37,8 +35,8 @@ import kotlin.math.min
  * - Tap while running to open the downloads sheet. Drag to move (snaps to the nearest side); drag
  *   to the bottom of the screen to dismiss.
  *
- * Needs the "Display over other apps" permission (SYSTEM_ALERT_WINDOW). The app opens that
- * settings screen once; without the permission the overlay simply doesn't show.
+ * Needs the "Display over other apps" permission (SYSTEM_ALERT_WINDOW). Snag opens its setup guide
+ * once on the first download; without the permission the overlay simply doesn't show.
  */
 object DownloadOverlay {
     private const val TAG = "DownloadOverlay"
@@ -103,26 +101,11 @@ object DownloadOverlay {
         else show().setDone(completed.singleOrNull()?.path, completed.size)
     }
 
+    /** On the first download without the permission, open the setup guide once. */
     private fun maybePromptForPermission() {
         if (Prefs.overlayPrompted) return
         Prefs.overlayPrompted = true
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return
-        runCatching {
-                Toast.makeText(
-                        context,
-                        "Allow \"Display over other apps\" to show the download icon",
-                        Toast.LENGTH_LONG,
-                    )
-                    .show()
-                context.startActivity(
-                    Intent(
-                            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                            Uri.parse("package:${context.packageName}"),
-                        )
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                )
-            }
-            .onFailure { Log.e(TAG, "could not open overlay settings", it) }
+        OverlaySetupActivity.open(context)
     }
 
     private fun dp(value: Float): Int = (value * context.resources.displayMetrics.density).toInt()

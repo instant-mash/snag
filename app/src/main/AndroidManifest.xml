@@ -74,6 +74,15 @@
             android:taskAffinity=""
             android:theme="@style/Theme.Snag.Transparent" />
 
+        <!-- Guide for turning on "Display over other apps", shown over the current app. -->
+        <activity
+            android:name=".OverlaySetupActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleInstance"
+            android:taskAffinity=""
+            android:theme="@style/Theme.Snag.Transparent" />
+
         <service
             android:name=".DownloadService"
             android:exported="false"
