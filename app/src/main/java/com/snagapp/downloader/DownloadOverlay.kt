@@ -141,14 +141,38 @@ object DownloadOverlay {
                     gravity = Gravity.TOP or Gravity.START
                     // Rests near the bottom-right corner, above the navigation bar and player controls.
                     x = metrics.widthPixels - size - dp(8f)
-                    y = metrics.heightPixels - size - dp(120f)
+                    y = metrics.heightPixels - size - dp(64f)
                 }
         val view = BubbleView(context)
         view.setOnTouchListener(DragListener(lp))
+        // Hide while the app on screen is full screen (status bar hidden), e.g. YouTube videos.
+        // Android 11+ reports bar visibility to every window; older versions only infer it from
+        // window overlap, which this small window never has, so it's skipped there.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(view) { v, insets ->
+                val fullscreen =
+                    !insets.isVisible(androidx.core.view.WindowInsetsCompat.Type.statusBars())
+                setHiddenForFullscreen(v, lp, fullscreen)
+                insets
+            }
+        }
         windowManager.addView(view, lp)
         bubble = view
         params = lp
         return view
+    }
+
+    private var hiddenForFullscreen = false
+
+    /** Makes the bubble invisible and lets touches pass through while an app is full screen. */
+    private fun setHiddenForFullscreen(view: View, lp: WindowManager.LayoutParams, hidden: Boolean) {
+        if (hidden == hiddenForFullscreen) return
+        hiddenForFullscreen = hidden
+        view.animate().alpha(if (hidden) 0f else 1f).setDuration(150).start()
+        lp.flags =
+            if (hidden) lp.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+            else lp.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+        runCatching { windowManager.updateViewLayout(view, lp) }
     }
 
     @Suppress("DEPRECATION")
@@ -158,6 +182,7 @@ object DownloadOverlay {
         else WindowManager.LayoutParams.TYPE_PHONE
 
     private fun hide() {
+        hiddenForFullscreen = false
         bubble?.let { view ->
             view.stopSpinning()
             runCatching { windowManager.removeView(view) }
@@ -197,7 +222,8 @@ object DownloadOverlay {
                 windowManager.addView(view, lp)
             }
         }
-        val target = (panelTopPx - lp.height - dp(12f)).coerceAtLeast(dp(24f))
+        // Sit right on the panel's top edge (the circle has a little padding inside its window).
+        val target = (panelTopPx - lp.height + dp(2f)).coerceAtLeast(dp(24f))
         animateY(target)
     }
 
@@ -214,7 +240,9 @@ object DownloadOverlay {
         mover?.cancel()
         mover =
             android.animation.ValueAnimator.ofInt(lp.y, target).apply {
-                duration = 220
+                // Same timing and curve as the sheet's slide (FastOutSlowIn), so they move together.
+                duration = OverlaySheet.ANIM_MS.toLong()
+                interpolator = android.view.animation.PathInterpolator(0.4f, 0f, 0.2f, 1f)
                 addUpdateListener {
                     lp.y = it.animatedValue as Int
                     runCatching { windowManager.updateViewLayout(view, lp) }

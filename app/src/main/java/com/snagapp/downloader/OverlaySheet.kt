@@ -8,7 +8,9 @@ import android.view.WindowManager
 import android.widget.FrameLayout
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -41,7 +43,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
@@ -67,7 +68,8 @@ import kotlinx.coroutines.launch
  * just slides up over a dimmed background. Close it by tapping outside, pressing back, swiping it
  * down, or calling [close].
  *
- * @param onShown called with the sheet's top edge (screen pixels) once it has slid up.
+ * @param onShown called with where the sheet's top edge (screen pixels) will be once it has slid
+ *   up; called as soon as that's known, at the start of the slide.
  * @param onClosing called when the sheet starts closing.
  * @param content the sheet body; receives a function that closes the sheet.
  */
@@ -168,16 +170,26 @@ class OverlaySheet(
         val scope = rememberCoroutineScope()
         val dragOffset = remember { Animatable(0f) }
         val dismissPx = with(LocalDensity.current) { 120.dp.toPx() }
-        var top by remember { mutableIntStateOf(-1) }
+        var rootHeight by remember { mutableIntStateOf(-1) }
+        var sheetHeight by remember { mutableIntStateOf(-1) }
+        val top = if (rootHeight >= 0 && sheetHeight >= 0) rootHeight - sheetHeight else -1
 
-        LaunchedEffect(state.currentState, state.isIdle, top) {
-            if (state.isIdle && state.currentState && top >= 0) onShown(top)
+        // Report the sheet's final top edge as soon as it's measured (the slide has just started),
+        // so the floating icon can move alongside it. Remove the window once the close finishes.
+        LaunchedEffect(state.targetState, top) {
+            if (state.targetState && top >= 0) onShown(top)
+        }
+        LaunchedEffect(state.currentState, state.isIdle) {
             if (state.isIdle && !state.currentState) onGone()
         }
 
-        Box(modifier = Modifier.fillMaxSize()) {
+        Box(modifier = Modifier.fillMaxSize().onGloballyPositioned { rootHeight = it.size.height }) {
             // Dimmed background; tap to close.
-            AnimatedVisibility(visibleState = state, enter = fadeIn(), exit = fadeOut()) {
+            AnimatedVisibility(
+                visibleState = state,
+                enter = fadeIn(tween(ANIM_MS)),
+                exit = fadeOut(tween(ANIM_MS)),
+            ) {
                 Box(
                     modifier =
                         Modifier.fillMaxSize()
@@ -191,8 +203,8 @@ class OverlaySheet(
             }
             AnimatedVisibility(
                 visibleState = state,
-                enter = slideInVertically { it },
-                exit = slideOutVertically { it },
+                enter = slideInVertically(tween(ANIM_MS, easing = FastOutSlowInEasing)) { it },
+                exit = slideOutVertically(tween(ANIM_MS, easing = FastOutSlowInEasing)) { it },
                 modifier = Modifier.align(Alignment.BottomCenter),
             ) {
                 Surface(
@@ -200,11 +212,7 @@ class OverlaySheet(
                     tonalElevation = 2.dp,
                     modifier =
                         Modifier.fillMaxWidth()
-                            .onGloballyPositioned { coords ->
-                                if (dragOffset.value == 0f) {
-                                    top = coords.positionInWindow().y.roundToInt()
-                                }
-                            }
+                            .onGloballyPositioned { coords -> sheetHeight = coords.size.height }
                             .offset { IntOffset(0, dragOffset.value.roundToInt().coerceAtLeast(0)) }
                             // Swipe down to close.
                             .draggable(
@@ -238,6 +246,11 @@ class OverlaySheet(
                 }
             }
         }
+    }
+
+    companion object {
+        /** Slide duration; the floating icon uses the same timing and curve to move alongside. */
+        const val ANIM_MS = 300
     }
 
     /** Minimal lifecycle so Compose can run in a window that isn't an activity. */
