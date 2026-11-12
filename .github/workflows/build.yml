@@ -91,7 +91,16 @@ jobs:
         if: github.ref_type == 'tag'
         uses: softprops/action-gh-release@v3
         with:
-          files: |
-            app/build/outputs/apk/release/*arm64-v8a*.apk
-            app/build/outputs/apk/release/*universal*.apk
           generate_release_notes: true
+
+      # Upload one at a time so the order is fixed: arm64-v8a first, universal second.
+      # --clobber replaces files when a version is rebuilt (release.ps1 -Overwrite).
+      - name: Attach APKs (arm64-v8a, then universal)
+        if: github.ref_type == 'tag'
+        working-directory: app/build/outputs/apk/release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload "$GITHUB_REF_NAME" Snag-*-arm64-v8a.apk --clobber --repo "$GITHUB_REPOSITORY"
+          sleep 2
+          gh release upload "$GITHUB_REF_NAME" Snag-*-universal.apk --clobber --repo "$GITHUB_REPOSITORY"
