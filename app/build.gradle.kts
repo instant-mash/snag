@@ -94,7 +94,9 @@ androidComponents {
 }
 
 dependencies {
-    val youtubedl = "0.17.3"
+    // 0.18.1+ bundles QuickJS and passes it to yt-dlp (--js-runtimes); YouTube now needs a
+    // JavaScript runtime, and older versions fail with "Please sign in".
+    val youtubedl = "0.18.1"
     implementation("io.github.junkfood02.youtubedl-android:library:$youtubedl")
     implementation("io.github.junkfood02.youtubedl-android:ffmpeg:$youtubedl")
 
