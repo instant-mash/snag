@@ -311,10 +311,10 @@ object DownloadManager {
                     )
                 }
                 .getOrNull() ?: return null
-        val type = context.contentResolver.getType(uri) ?: if (file.extension == "m4a") "audio/*" else "video/*"
+        val mime = context.contentResolver.getType(uri) ?: if (file.extension == "m4a") "audio/*" else "video/*"
         val send =
             Intent(Intent.ACTION_SEND).apply {
-                setType(type)
+                setType(mime)
                 putExtra(Intent.EXTRA_STREAM, uri)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
