@@ -208,15 +208,16 @@ object DownloadOverlay {
     private var mover: android.animation.ValueAnimator? = null
 
     /**
-     * Moves the bubble up so it sits just above the downloads panel, whose top edge is at
-     * [panelTopPx] (screen pixels), and brings it above the panel's dimmed background.
+     * Brings the bubble above the downloads panel's dimmed background and, if it's lower than the
+     * panel's top edge at [panelTopPx] (screen pixels), moves it up to sit on that edge. A bubble
+     * that's already above the panel doesn't move.
      */
     fun moveAbovePanel(panelTopPx: Int) {
         val view = bubble ?: return
         val lp = params ?: return
         if (restingY == null) {
             restingY = lp.y
-            // Re-add the bubble once so it's drawn above the panel window.
+            // Re-add the bubble once so it's drawn above the panel window (and its dim).
             runCatching {
                 windowManager.removeView(view)
                 windowManager.addView(view, lp)
@@ -224,14 +225,20 @@ object DownloadOverlay {
         }
         // Sit right on the panel's top edge (the circle has a little padding inside its window).
         val target = (panelTopPx - lp.height + dp(2f)).coerceAtLeast(dp(24f))
+        val resting = restingY ?: lp.y
+        // Already above where the panel opens to: stay put (or return there if the panel shrank).
+        if (resting <= target) {
+            if (lp.y != resting) animateY(resting)
+            return
+        }
         animateY(target)
     }
 
-    /** Returns the bubble to where it was before the panel opened. */
+    /** Returns the bubble to where it was before the panel opened (if it moved at all). */
     fun restoreFromPanel() {
         val y = restingY ?: return
         restingY = null
-        animateY(y)
+        if (params?.y != y) animateY(y)
     }
 
     private fun animateY(target: Int) {
