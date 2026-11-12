@@ -1,0 +1,171 @@
+package com.snagapp.downloader.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
+import com.snagapp.downloader.DownloadItem
+import com.snagapp.downloader.DownloadStatus
+import com.snagapp.downloader.ExportSize
+import kotlin.math.roundToInt
+
+/** List of downloads, newest first, with live progress, cancel and share. */
+@Composable
+fun DownloadsList(
+    items: List<DownloadItem>,
+    onCancel: (DownloadItem) -> Unit,
+    onShare: (DownloadItem) -> Unit,
+    modifier: Modifier = Modifier,
+    contentPadding: PaddingValues = PaddingValues(0.dp),
+    emptyText: String = "No downloads right now.",
+) {
+    val visible = items.filter { it.status !is DownloadStatus.Canceled }.sortedByDescending { it.createdAt }
+    if (visible.isEmpty()) {
+        Text(
+            text = emptyText,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = modifier.padding(contentPadding).padding(vertical = 24.dp),
+        )
+        return
+    }
+    LazyColumn(modifier = modifier, contentPadding = contentPadding) {
+        items(visible, key = { it.id }) { item ->
+            DownloadRow(item = item, onCancel = { onCancel(item) }, onShare = { onShare(item) })
+        }
+    }
+}
+
+@Composable
+private fun DownloadRow(item: DownloadItem, onCancel: () -> Unit, onShare: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Surface(
+            color = MaterialTheme.colorScheme.surfaceVariant,
+            shape = RoundedCornerShape(8.dp),
+            modifier = Modifier.size(width = 96.dp, height = 54.dp),
+        ) {
+            if (item.thumbnail != null) {
+                AsyncImage(
+                    model = item.thumbnail,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.clip(RoundedCornerShape(8.dp)),
+                )
+            }
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = item.title.ifEmpty { item.url },
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            val detail =
+                listOfNotNull(
+                        item.uploader.takeIf { it.isNotEmpty() },
+                        when {
+                            item.audioOnly -> "Audio"
+                            item.isExporting -> ExportSize.label(item.exportMb)
+                            else -> null
+                        },
+                    )
+                    .joinToString(" · ")
+            if (detail.isNotEmpty()) {
+                Text(
+                    text = detail,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Status(item.status)
+        }
+        when (item.status) {
+            is DownloadStatus.Completed ->
+                IconButton(onClick = onShare) {
+                    Icon(Icons.Outlined.Share, contentDescription = "Share")
+                }
+            is DownloadStatus.Failed,
+            DownloadStatus.Canceled -> {}
+            else ->
+                IconButton(onClick = onCancel) {
+                    Icon(Icons.Outlined.Close, contentDescription = "Cancel")
+                }
+        }
+    }
+}
+
+@Composable
+private fun Status(status: DownloadStatus) {
+    val bar = Modifier.fillMaxWidth().padding(top = 4.dp)
+    val label =
+        when (status) {
+            DownloadStatus.Queued -> {
+                LinearProgressIndicator(modifier = bar)
+                "Waiting…"
+            }
+            DownloadStatus.FetchingInfo -> {
+                LinearProgressIndicator(modifier = bar)
+                "Preparing…"
+            }
+            is DownloadStatus.Downloading ->
+                if (status.progress >= 0f) {
+                    val overall = ((status.filesDone + status.progress) / status.files).coerceIn(0f, 1f)
+                    LinearProgressIndicator(progress = { overall }, modifier = bar)
+                    "Downloading ${(overall * 100).roundToInt()}%"
+                } else {
+                    LinearProgressIndicator(modifier = bar)
+                    "Downloading…"
+                }
+            is DownloadStatus.Converting ->
+                if (status.progress >= 0f) {
+                    LinearProgressIndicator(progress = { status.progress }, modifier = bar)
+                    "Converting ${(status.progress * 100).roundToInt()}%"
+                } else {
+                    LinearProgressIndicator(modifier = bar)
+                    "Converting…"
+                }
+            is DownloadStatus.Completed -> if (status.path != null) "Done" else "Done (file not found)"
+            is DownloadStatus.Failed -> "Failed: ${status.message}"
+            DownloadStatus.Canceled -> "Canceled"
+        }
+    Text(
+        text = label,
+        style = MaterialTheme.typography.labelSmall,
+        color =
+            if (status is DownloadStatus.Failed) MaterialTheme.colorScheme.error
+            else MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
+    )
+}
