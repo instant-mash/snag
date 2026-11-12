@@ -19,6 +19,7 @@ class SnagApp : Application() {
     override fun onCreate() {
         super.onCreate()
         instance = this
+        installCrashCatcher()
         createNotificationChannel()
         // Unpacking Python/yt-dlp/ffmpeg can take a few seconds on first launch, so it runs in the
         // background; downloads wait for it with Ytdlp.ready().
@@ -28,6 +29,24 @@ class SnagApp : Application() {
         // Keep the floating icon in sync with the download list.
         appScope.launch(Dispatchers.Main) {
             DownloadManager.items.collect { DownloadOverlay.update(it) }
+        }
+    }
+
+    /**
+     * Saves the details of a crash so the main screen can offer to copy them next time, then lets
+     * Android handle the crash as usual.
+     */
+    private fun installCrashCatcher() {
+        val previous = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+            runCatching {
+                crashFile.writeText(
+                    "Snag ${packageManager.getPackageInfo(packageName, 0).versionName} " +
+                        "on Android ${Build.VERSION.RELEASE} (${Build.MANUFACTURER} ${Build.MODEL})\n" +
+                        error.stackTraceToString()
+                )
+            }
+            previous?.uncaughtException(thread, error)
         }
     }
 
@@ -57,6 +76,10 @@ class SnagApp : Application() {
             get() = instance.applicationContext
 
         val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+        /** Details of the last crash, if Snag crashed since the user last dismissed them. */
+        val crashFile: java.io.File
+            get() = java.io.File(context.filesDir, "last-crash.txt")
 
         lateinit var ytdlpInit: Deferred<Result<Unit>>
             private set

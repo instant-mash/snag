@@ -22,6 +22,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import com.snagapp.downloader.ui.DownloadsList
@@ -34,6 +36,9 @@ class MainActivity : ComponentActivity() {
     /** Whether "Display over other apps" is on; re-checked whenever the screen comes back. */
     private var overlayGranted by mutableStateOf(true)
 
+    /** Saved details of the last crash, shown with a Copy button until dismissed. */
+    private var lastCrash by mutableStateOf<String?>(null)
+
     @OptIn(ExperimentalMaterial3Api::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -41,6 +46,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             SnagTheme {
                 val items by DownloadManager.items.collectAsState()
+                val clipboard = LocalClipboardManager.current
                 Scaffold(
                     topBar = {
                         TopAppBar(
@@ -62,6 +68,19 @@ class MainActivity : ComponentActivity() {
                     }
                 ) { padding ->
                     Column(modifier = Modifier.fillMaxSize().padding(padding)) {
+                        lastCrash?.let { details ->
+                            CrashCard(
+                                onCopy = {
+                                    clipboard.setText(AnnotatedString(details))
+                                    Toast.makeText(this@MainActivity, "Crash details copied", Toast.LENGTH_SHORT).show()
+                                },
+                                onDismiss = {
+                                    SnagApp.crashFile.delete()
+                                    lastCrash = null
+                                },
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                            )
+                        }
                         if (!overlayGranted) {
                             OverlaySetupCard(
                                 onSetUp = { OverlaySetupActivity.open(this@MainActivity) },
@@ -99,6 +118,26 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        lastCrash = SnagApp.crashFile.takeIf { it.exists() }?.readText()
         overlayGranted = OverlaySettings.canDraw(this)
+    }
+}
+
+@androidx.compose.runtime.Composable
+private fun CrashCard(onCopy: () -> Unit, onDismiss: () -> Unit, modifier: Modifier = Modifier) {
+    androidx.compose.material3.Card(modifier = modifier) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Text("Snag crashed last time", style = androidx.compose.material3.MaterialTheme.typography.titleMedium)
+            Text(
+                "Copy the details and send them to whoever builds Snag for you.",
+                style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(top = 4.dp, bottom = 8.dp),
+            )
+            androidx.compose.foundation.layout.Row {
+                androidx.compose.material3.Button(onClick = onCopy) { Text("Copy details") }
+                androidx.compose.foundation.layout.Spacer(Modifier.padding(start = 8.dp))
+                TextButton(onClick = onDismiss) { Text("Dismiss") }
+            }
+        }
     }
 }

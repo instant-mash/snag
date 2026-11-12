@@ -38,16 +38,17 @@
             </intent-filter>
         </activity>
 
-        <!-- Download sheet shown when a link is shared to Snag (e.g. from YouTube's download
-             button set to an external downloader). -->
+        <!-- Receives links shared to Snag (e.g. from a YouTube app's download button set to an
+             external downloader). No window: it shows the download sheet as an overlay, or opens
+             ShareSheetActivity, and closes immediately. -->
         <activity
             android:name=".ShareActivity"
             android:excludeFromRecents="true"
             android:exported="true"
             android:label="@string/share_label"
-            android:launchMode="singleInstance"
+            android:noHistory="true"
             android:taskAffinity=""
-            android:theme="@style/Theme.Snag.Transparent">
+            android:theme="@android:style/Theme.NoDisplay">
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -64,6 +65,15 @@
                 <data android:mimeType="text/plain" />
             </intent-filter>
         </activity>
+
+        <!-- Fallback download sheet when the overlay permission is off. -->
+        <activity
+            android:name=".ShareSheetActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleInstance"
+            android:taskAffinity=""
+            android:theme="@style/Theme.Snag.Transparent" />
 
         <!-- Guide for turning on "Display over other apps", shown over the current app. -->
         <activity
