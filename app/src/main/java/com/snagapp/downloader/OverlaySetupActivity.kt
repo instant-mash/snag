@@ -22,6 +22,7 @@ import com.snagapp.downloader.ui.SnagTheme
  */
 class OverlaySetupActivity : ComponentActivity() {
     private var granted by mutableStateOf(false)
+    private var usageGranted by mutableStateOf(false)
 
     @OptIn(ExperimentalMaterial3Api::class)
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -29,13 +30,14 @@ class OverlaySetupActivity : ComponentActivity() {
         disableOpenAnimation()
         enableEdgeToEdge()
         granted = OverlaySettings.canDraw(this)
+        usageGranted = ForegroundApp.hasAccess(this)
         setContent {
             SnagTheme {
                 ModalBottomSheet(
                     onDismissRequest = { finish() },
                     sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
                 ) {
-                    OverlaySetupGuide(granted = granted, onClose = { finish() })
+                    OverlaySetupGuide(granted = granted, usageGranted = usageGranted, onClose = { finish() })
                 }
             }
         }
@@ -43,8 +45,9 @@ class OverlaySetupActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        // Coming back from Settings: show "All set" once the permission is on.
+        // Coming back from Settings: move to the next step, or "All set" once both are on.
         granted = OverlaySettings.canDraw(this)
+        usageGranted = ForegroundApp.hasAccess(this)
         if (granted) DownloadManager.refreshOverlay()
     }
 

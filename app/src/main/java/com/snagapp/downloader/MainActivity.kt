@@ -35,6 +35,7 @@ import com.snagapp.downloader.ui.SnagTheme
 class MainActivity : ComponentActivity() {
     /** Whether "Display over other apps" is on; re-checked whenever the screen comes back. */
     private var overlayGranted by mutableStateOf(true)
+    private var usageGranted by mutableStateOf(true)
 
     /** Saved details of the last crash, shown with a Copy button until dismissed. */
     private var lastCrash by mutableStateOf<String?>(null)
@@ -81,7 +82,7 @@ class MainActivity : ComponentActivity() {
                                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                             )
                         }
-                        if (!overlayGranted) {
+                        if (!overlayGranted || !usageGranted) {
                             OverlaySetupCard(
                                 onSetUp = { OverlaySetupActivity.open(this@MainActivity) },
                                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
@@ -120,6 +121,7 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         lastCrash = SnagApp.crashFile.takeIf { it.exists() }?.readText()
         overlayGranted = OverlaySettings.canDraw(this)
+        usageGranted = ForegroundApp.hasAccess(this)
     }
 }
 

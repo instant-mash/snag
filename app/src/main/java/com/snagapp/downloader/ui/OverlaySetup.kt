@@ -27,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.snagapp.downloader.ForegroundApp
 
 /** Opens the system screens the setup guide points to. */
 object OverlaySettings {
@@ -67,8 +68,8 @@ fun OverlaySetupCard(onSetUp: () -> Unit, modifier: Modifier = Modifier) {
         Column(modifier = Modifier.padding(16.dp)) {
             Text("Show downloads over other apps", style = MaterialTheme.typography.titleMedium)
             Text(
-                "Snag can show a floating progress icon while you keep watching. It needs one " +
-                    "Android permission, which you turn on yourself.",
+                "Snag can show a floating progress icon over your YouTube app while you keep " +
+                    "watching. It needs Android permissions, which you turn on yourself.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 4.dp, bottom = 8.dp),
@@ -86,13 +87,15 @@ fun OverlaySetupCard(onSetUp: () -> Unit, modifier: Modifier = Modifier) {
  * caller whenever the screen comes back.
  */
 @Composable
-fun OverlaySetupGuide(granted: Boolean, onClose: () -> Unit) {
+fun OverlaySetupGuide(granted: Boolean, usageGranted: Boolean, onClose: () -> Unit) {
     Column(modifier = Modifier.padding(horizontal = 20.dp).padding(bottom = 24.dp)) {
         Text("Floating download icon", style = MaterialTheme.typography.headlineSmall)
 
-        if (granted) {
+        if (granted && !usageGranted) {
+            UsageAccessStep(onClose)
+        } else if (granted) {
             Text(
-                "All set. The floating icon will show while downloads run.",
+                "All set. The floating icon will show over your YouTube app while downloads run.",
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.padding(vertical = 16.dp),
             )
@@ -161,6 +164,33 @@ private fun SetupSteps(onClose: () -> Unit) {
             }
         }
 
+        Row(modifier = Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.End) {
+            TextButton(onClick = onClose) { Text("Not now") }
+        }
+    }
+}
+
+/** Second part of the setup: Usage access, so the icon shows only over the app that sent the link. */
+@Composable
+private fun UsageAccessStep(onClose: () -> Unit) {
+    val context = LocalContext.current
+    Column {
+        Text(
+            "Display over other apps is on. One more optional step keeps the icon over your " +
+                "YouTube app only, instead of over every app.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 4.dp, bottom = 12.dp),
+        )
+        Step(
+            number = 1,
+            title = "Turn on Usage access",
+            body =
+                "Find Snag in the list, turn on Permit usage access, then come back here. Snag " +
+                    "only uses it to see which app is on screen.",
+        ) {
+            Button(onClick = { ForegroundApp.openSettings(context) }) { Text("Open setting") }
+        }
         Row(modifier = Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.End) {
             TextButton(onClick = onClose) { Text("Not now") }
         }

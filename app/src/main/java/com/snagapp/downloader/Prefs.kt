@@ -23,6 +23,11 @@ object Prefs {
         get() = prefs.getLong("last_ytdlp_update", 0L)
         set(value) = prefs.edit().putLong("last_ytdlp_update", value).apply()
 
+    /** The app that last sent a link to Snag; the floating icon shows only while it's open. */
+    var hostPackage: String?
+        get() = prefs.getString("host_package", null)
+        set(value) = prefs.edit().putString("host_package", value).apply()
+
     /** Whether Snag already opened the "Display over other apps" settings screen once. */
     var overlayPrompted: Boolean
         get() = prefs.getBoolean("overlay_prompted", false)

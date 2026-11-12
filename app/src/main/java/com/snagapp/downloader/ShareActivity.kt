@@ -55,6 +55,7 @@ class ShareActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val url = intent.sharedUrl()
+        if (url != null) ForegroundApp.rememberHost(this)
         when {
             url == null ->
                 Toast.makeText(this, "No link found to download", Toast.LENGTH_SHORT).show()
