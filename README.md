@@ -7,7 +7,7 @@ A small Android video and audio downloader built on [yt-dlp](https://github.com/
 
 ## Features
 
-- **Share-to-download sheet.** Share a link to Snag (or set Snag as the external downloader in a YouTube app's download settings) and a sheet opens over the current app: **Video** or **Audio**, plus **Export size** for video. With *Display over other apps* on, the sheet is drawn as an overlay (no app window opens, so nothing flashes around it); otherwise it opens in its own window.
+- **Share-to-download sheet.** Share a link to Snag (or set Snag as the external downloader) and a sheet opens over the current app: **Video** or **Audio**, plus **Export size** for video.
 - **Export sizes:** Original, 10, 20, 50, 100, 500 MB. Original keeps the best download as-is. A size re-encodes to MP4 (H.264 Main, yuv420p, max 30 fps, AAC-LC stereo, `+faststart`) that fits the size. Audio stays at 192 kbps unless that would push the video below 240p, then 128 kbps. Resolution is chosen from bits per pixel, so it drops before the picture turns blocky.
 - **Audio downloads** are saved as M4A (AAC, 192 kbps).
 - **Original audio track.** yt-dlp's `lang` sort field is always ranked first, so the original language wins over dubbed or AI-translated tracks.
