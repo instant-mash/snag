@@ -20,29 +20,6 @@ A small Android video and audio downloader built on [yt-dlp](https://github.com/
 
 The floating icon needs **Display over other apps**. Snag shows a setup guide (on the first download, and as a card on the main screen until it's done) with buttons that open the right Android screens. On Android 13+ the guide has three steps: try the **Display over other apps** switch (Android may block it, which makes the next option appear), **Allow restricted settings** (App info → ⋮), then turn the switch on.
 
-## Building
-
-GitHub Actions builds signed APKs when a `v*` tag is pushed and publishes them as a release. You can also start a test build from **Actions → Build Snag → Run workflow**.
-
-Add these repository secrets (**Settings → Secrets and variables → Actions**):
-
-| Secret | Value |
-|---|---|
-| `KEYSTORE_BASE64` | Your `release.jks`, base64-encoded |
-| `KEYSTORE_PASSWORD` | Keystore password |
-| `KEY_ALIAS` | Key alias |
-| `KEY_PASSWORD` | Key password |
-
-Releases: run `release.ps1` from the repo folder. It applies the newest `snag-files*.zip` from Downloads, bumps the version from your GitHub tags, commits, tags and pushes.
-
-```
-powershell -ExecutionPolicy Bypass -File .\release.ps1 -Message "What changed"
-```
-
-Options: `-Bump minor|major`, `-NoZip`, `-Force` (release even if nothing changed), `-Overwrite` (rebuild the latest version).
-
-Locally: open the folder in Android Studio and build the `release` or `debug` variant (JDK 17+).
-
 ## License
 
 GPL-3.0 (see `LICENSE`). youtubedl-android, which Snag builds on, is GPL-3.0.
