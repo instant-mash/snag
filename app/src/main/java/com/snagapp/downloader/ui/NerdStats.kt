@@ -33,7 +33,6 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.snagapp.downloader.ForegroundApp
-import com.snagapp.downloader.HardwareEncoder
 import com.snagapp.downloader.Prefs
 import com.snagapp.downloader.SnagApp
 import com.snagapp.downloader.Ytdlp
@@ -85,18 +84,10 @@ fun NerdStatsSheet(onDismiss: () -> Unit) {
                 stats.forEach { (label, value) -> StatRow(label, value) }
             }
 
-            Prefs.hardwareEncoderDetail?.let { detail ->
-                Text("Hardware encoder test output", style = MaterialTheme.typography.titleSmall)
-                Mono(detail, Modifier.padding(top = 4.dp, bottom = 8.dp))
-            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { HardwareEncoder.retest(context); refresh++ }) {
-                    Text("Re-test encoder")
-                }
                 OutlinedButton(
                     onClick = {
                         val text = stats.joinToString("\n") { "${it.first}: ${it.second}" } +
-                            (Prefs.hardwareEncoderDetail?.let { "\n\nEncoder test:\n$it" } ?: "") +
                             "\n\nLog:\n" + log
                         clipboard.setText(AnnotatedString(text))
                         Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show()
@@ -131,7 +122,8 @@ private fun buildStats(context: Context, ytdlpVersion: String, refresh: Int): Li
         "Snag" to "${info?.versionName ?: "?"} ($versionCode)",
         "yt-dlp" to ytdlpVersion,
         "Last yt-dlp update check" to (lastCheck ?: "never"),
-        "Export video encoder" to HardwareEncoder.describe(context),
+        "Export encoder" to "x264, 2-pass, H.264 High + AAC (audio 128 kbps or more)",
+        "yt-dlp cache" to cacheSize(context),
         "Display over other apps" to if (OverlaySettings.canDraw(context)) "on" else "off",
         "Usage access" to if (ForegroundApp.hasAccess(context)) "on" else "off",
         "Bubble shows over" to (Prefs.hostPackage ?: "every app (no link shared yet)"),
@@ -139,6 +131,12 @@ private fun buildStats(context: Context, ytdlpVersion: String, refresh: Int): Li
         "Android" to "${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})",
         "CPU" to Build.SUPPORTED_ABIS.joinToString(", "),
     )
+}
+
+private fun cacheSize(context: Context): String {
+    val dir = java.io.File(context.filesDir, "yt-dlp-cache")
+    val files = dir.walkTopDown().filter { it.isFile }.toList()
+    return if (files.isEmpty()) "empty" else "${files.size} files, ${files.sumOf { it.length() } / 1024} KB"
 }
 
 @Composable

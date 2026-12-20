@@ -1,25 +1,43 @@
-# Snag
+<p align="center">
+  <img src="docs/images/icon.png" width="112" alt="Snag icon">
+</p>
 
-A small Android video and audio downloader built on [yt-dlp](https://github.com/yt-dlp/yt-dlp) through [youtubedl-android](https://github.com/yausername/youtubedl-android).
+<h1 align="center">Snag</h1>
 
-- **Package ID:** `com.snagapp.downloader`
-- **Saves to:** `Download/Snag`
+<p align="center">
+  A simple Android downloader for YouTube videos and audio, made to work alongside YouTube ReVanced.
+</p>
+
+<p align="center">
+  <img src="docs/images/share-sheet.png" width="240" alt="Download sheet over a video app">
+  <img src="docs/images/bubble.png" width="240" alt="Floating download bubble showing progress">
+  <img src="docs/images/downloads.png" width="240" alt="Downloads panel">
+</p>
+<p align="center"><sub>Mockups of Snag's screens over a video app.</sub></p>
 
 ## Features
 
-- **Share-to-download sheet.** Share a link to Snag (or set Snag as the external downloader) and a sheet opens over the current app: **Video** or **Audio**, plus **Export size** for video.
-- **Export sizes:** Original, 10, 20, 50, 100, 500 MB. Original keeps the best download as-is. A size re-encodes to MP4 (H.264 Main, yuv420p, max 30 fps, AAC-LC stereo, `+faststart`) that fits the size. Audio stays at 192 kbps unless that would push the video below 240p, then 128 kbps. Resolution is chosen from bits per pixel, so it drops before the picture turns blocky.
-- **Audio downloads** are saved as M4A (AAC, 192 kbps).
-- **Original audio track.** yt-dlp's `lang` sort field is always ranked first, so the original language wins over dubbed or AI-translated tracks.
-- **Floating download icon** over other apps while downloading. The ring shows the average progress of all active downloads (for exports, downloading is the first half and converting the second, read from ffmpeg's `-progress` output); a badge shows how many are in progress. When downloads finish it turns green with a check mark for a few seconds, then goes back to the download arrow. Any tap opens the downloads panel, which is drawn as an overlay too, so it slides up over the current app with no app window opening (tap outside, press back or swipe it down to close); the icon moves up with the panel and sits on its top edge while it's open, and tapping it then closes the panel. It rests near the bottom-right corner and hides while a video is full screen (Android 11+); drag to move, drag to the very bottom to dismiss. Needs **Display over other apps**; Snag guides you through turning it on.
-- **yt-dlp stays current.** Snag checks for a yt-dlp update (nightly) at app start, every time a link is shared (the Download button reads "Updating yt-dlp…" until the check finishes), and before every download. A check in the last 10 minutes counts, so queuing several videos doesn't re-check each.
-- **Downloads list.** Tap a finished download to play it in your default video or music player (the share button is on the right); tap a failed one to copy its error. The folder button opens `Download/Snag` in your file manager (or Android's Downloads view if your file manager can't open folders directly).
-- **No download notifications.** Android requires one notice for the background download service; without notification permission it only appears in the Task Manager.
+- **Download from the app you're in.** Share a video to Snag, or set Snag as YouTube ReVanced's external downloader, and a small sheet slides up over YouTube. Pick **Video** or **Audio** and tap **Download**.
+- **Videos that fit where you're sending them.** Choose a size (10, 20, 50, 100 or 500 MB) and Snag shrinks the video to fit, lowering the resolution before the picture gets blocky. Exports are MP4 files that play nearly everywhere, including messaging apps and Discord. Choose **Original** to keep the full-quality download instead.
+- **Audio comes first.** Exports never drop the audio below 128 kbps, because bad audio is worse than bad video. Audio-only downloads are saved as M4A.
+- **The original language.** Snag picks a video's original audio track over dubbed or AI-translated ones.
+- **A floating progress bubble.** While downloads run, a small bubble over YouTube shows their progress, then a check mark when they're done. Tap it to see your downloads without leaving YouTube. It gets out of the way when you leave YouTube or watch full screen.
+- **Keeps working.** Snag keeps its download engine ([yt-dlp](https://github.com/yt-dlp/yt-dlp)) up to date in the background, so YouTube changes don't break it for long.
+- **Your downloads in one place.** Files are saved to `Download/Snag`. Tap one to play it, share it from the list, or open the folder.
 
-## Install notes
+## Install
 
-The floating icon needs **Display over other apps**. Snag shows a setup guide (on the first download, and as a card on the main screen until it's done) with buttons that open the right Android screens. On Android 13+ the guide has three steps: try the **Display over other apps** switch (Android may block it, which makes the next option appear), **Allow restricted settings** (App info → ⋮), then turn the switch on.
+Download the latest APK from [Releases](https://github.com/instant-mash/snag/releases):
+
+- **arm64-v8a:** smaller; for nearly all modern phones.
+- **universal:** works on any device; use this if the other one won't install.
+
+## Setting up the bubble
+
+The bubble needs Android's **Display over other apps** permission. Snag walks you through it the first time you download. On Android 13 and newer, Android blocks this permission for apps installed outside the Play Store until you allow restricted settings; the guide shows you how.
+
+An optional second step, **Usage access**, lets the bubble show only over YouTube instead of every app.
 
 ## License
 
-GPL-3.0 (see `LICENSE`). youtubedl-android, which Snag builds on, is GPL-3.0.
+GPL-3.0 (see [LICENSE](LICENSE)). Built on [youtubedl-android](https://github.com/yausername/youtubedl-android) and [yt-dlp](https://github.com/yt-dlp/yt-dlp).

@@ -188,7 +188,6 @@ internal fun DownloadSheetContent(
     // versions). Downloading never waits for this check; see Ytdlp.
     LaunchedEffect(Unit) {
         Ytdlp.updateInBackground(context)
-        HardwareEncoder.start(context)
     }
 
         Column(modifier = Modifier.padding(horizontal = 20.dp).padding(bottom = 24.dp)) {

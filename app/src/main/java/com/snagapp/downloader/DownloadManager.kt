@@ -8,6 +8,7 @@ import androidx.core.content.FileProvider
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
 import java.io.File
+import java.io.IOException
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
@@ -120,6 +121,9 @@ object DownloadManager {
     /** The video info read in the first step, reused by the download so YouTube is only read once. */
     private fun infoFile(id: String) = File(context.cacheDir, "info-$id.json")
 
+    /** Where an export's source is downloaded before it's encoded into Download/Snag. */
+    private fun workDir(id: String) = File(context.cacheDir, "export-$id")
+
     fun enqueue(url: String, audioOnly: Boolean, exportMb: Int) {
         val item =
             DownloadItem(
@@ -136,6 +140,7 @@ object DownloadManager {
     fun cancel(id: String) {
         runCatching { YoutubeDL.destroyProcessById(id) }
         runCatching { YoutubeDL.destroyProcessById("$id-info") }
+        FfmpegRunner.cancel(id)
         jobs.remove(id)?.cancel()
         set(id) { if (it.isActive) it.copy(status = DownloadStatus.Canceled) else it }
     }
@@ -182,25 +187,23 @@ object DownloadManager {
                     }
                 SnagApp.log("download $id: video info read after ${secs()}")
                 val item = get(id) ?: return
-                val hardware = item.isExporting && HardwareEncoder.available(context)
+                val plan =
+                    if (item.isExporting) ExportPlan.create(item.exportMb, item.durationSeconds) else null
                 SnagApp.log(
                     "download $id: " +
                         when {
                             item.audioOnly -> "audio"
-                            !item.isExporting -> "original"
-                            hardware -> "export ${item.exportMb} MB, hardware encoder"
-                            else -> "export ${item.exportMb} MB, x264"
+                            plan == null -> "original"
+                            else ->
+                                "export ${item.exportMb} MB: ${plan.shortSide}p, " +
+                                    "video ${plan.videoKbps ?: "crf 23"} kbps, audio ${plan.audioKbps} kbps, " +
+                                    "x264 ${plan.x264Preset}"
                         }
                 )
-                try {
-                    Ytdlp.use { download(id, files, hardware) }
-                } catch (e: Exception) {
-                    // A phone whose hardware encoder passed the test but failed on a real video:
-                    // switch to x264 for good and redo this one.
-                    if (!hardware || isCancel(id, e) || !isConversionError(id, e)) throw e
-                    SnagApp.log("hardware export failed; retrying with x264", e)
-                    HardwareEncoder.markBroken(context)
-                    Ytdlp.use { download(id, files, hardware = false) }
+                val source = Ytdlp.use { download(id, files, plan) }
+                if (plan != null && source != null) {
+                    SnagApp.log("download $id: downloaded after ${secs()}")
+                    export(id, source, plan)
                 }
                 SnagApp.log("download $id: finished after ${secs()}")
             }
@@ -215,15 +218,8 @@ object DownloadManager {
             jobs.remove(id)
             progressFile(id).delete()
             infoFile(id).delete()
+            workDir(id).deleteRecursively()
         }
-    }
-
-    /** The failure happened while converting (ffmpeg), not while downloading. */
-    private fun isConversionError(id: String, e: Throwable): Boolean {
-        val message = e.message.orEmpty()
-        return get(id)?.status is DownloadStatus.Converting ||
-            message.contains("Postprocessing", ignoreCase = true) ||
-            message.contains("Conversion failed", ignoreCase = true)
     }
 
     private fun isCancel(id: String, e: Throwable): Boolean =
@@ -234,7 +230,7 @@ object DownloadManager {
     /** Reads title, thumbnail, length and how many files will download. Returns the file count. */
     private fun fetchInfo(id: String): Int {
         val item = get(id) ?: throw CancellationException()
-        val request = baseRequest(item, plan = null, progressFile = null).apply { addOption("-J") }
+        val request = baseRequest(item, plan = null).apply { addOption("-J") }
         val response = YoutubeDL.getInstance().execute(request, "$id-info", null)
         val line = response.out.trim().lines().last { it.startsWith("{") }
         val json = JSONObject(line)
@@ -252,34 +248,18 @@ object DownloadManager {
         return files
     }
 
-    private suspend fun download(id: String, files: Int, hardware: Boolean) {
-        val item = get(id) ?: return
-        val progressFile = progressFile(id).apply { delete() }
-        val plan =
-            if (item.isExporting) ExportPlan.create(item.exportMb, item.durationSeconds, hardware)
-            else null
+    /**
+     * Downloads with yt-dlp. A plain download is finished here; for an export ([plan] set) the
+     * source goes to a work folder and is returned for [export] to encode.
+     */
+    private suspend fun download(id: String, files: Int, plan: ExportPlan?): File? {
+        val item = get(id) ?: return null
         val info = infoFile(id).takeIf { it.exists() }
+        if (plan != null) workDir(id).apply { deleteRecursively() }.mkdirs()
 
         setStatus(id, DownloadStatus.Downloading(-1f, 0, files))
         var filesDone = 0
         var last = 0f
-
-        // While exporting, follow ffmpeg's progress file to show conversion progress.
-        val duration = item.durationSeconds
-        val poller =
-            if (plan != null && duration != null) {
-                SnagApp.appScope.launch(Dispatchers.IO) {
-                    while (isActive) {
-                        delay(500)
-                        val p = ExportPlan.readProgress(progressFile, duration) ?: continue
-                        val current = get(id)?.status
-                        if (current is DownloadStatus.Downloading || current is DownloadStatus.Converting) {
-                            setStatus(id, DownloadStatus.Converting(p))
-                        }
-                    }
-                }
-            } else null
-
         val onProgress: (Float, Long, String) -> Unit = { percent, _, _ ->
             val p = (percent / 100f)
             if (p >= 0f) {
@@ -292,47 +272,114 @@ object DownloadManager {
             }
         }
 
-        try {
-            // Download from the info already read (--load-info-json), so yt-dlp doesn't read the
-            // YouTube page a second time. If that fails, fall back to the link itself.
-            val fromInfo =
-                info != null &&
-                    runCatching {
-                            YoutubeDL.getInstance()
-                                .execute(baseRequest(item, plan, progressFile, info), id, onProgress)
-                        }
-                        .onFailure { e ->
-                            // Retrying from the link only helps if reading the saved info failed.
-                            if (isCancel(id, e) || isConversionError(id, e)) throw e
-                            SnagApp.log("download from saved info failed; retrying from link", e)
-                        }
-                        .isSuccess
-            if (!fromInfo) {
-                filesDone = 0
-                last = 0f
-                YoutubeDL.getInstance().execute(baseRequest(item, plan, progressFile), id, onProgress)
-            }
-        } finally {
-            poller?.cancel()
+        // Download from the info already read (--load-info-json), so yt-dlp doesn't read the
+        // YouTube page a second time. If that fails, fall back to the link itself.
+        val fromInfo =
+            info != null &&
+                runCatching {
+                        YoutubeDL.getInstance().execute(baseRequest(item, plan, info), id, onProgress)
+                    }
+                    .onFailure { e ->
+                        if (isCancel(id, e)) throw e
+                        SnagApp.log("download from saved info failed; retrying from link", e)
+                    }
+                    .isSuccess
+        if (!fromInfo) {
+            filesDone = 0
+            last = 0f
+            YoutubeDL.getInstance().execute(baseRequest(item, plan), id, onProgress)
         }
 
+        if (plan != null) {
+            val partial = listOf(".part", ".ytdl", ".temp", ".tmp")
+            return workDir(id)
+                .listFiles()
+                ?.filter { f -> f.isFile && partial.none { f.name.endsWith(it) } }
+                ?.maxByOrNull { it.length() }
+                ?: throw IOException("ERROR: downloaded file not found")
+        }
         val output = get(id)?.let(::findOutput)
         output?.let { MediaScannerConnection.scanFile(context, arrayOf(it.absolutePath), null, null) }
         setStatus(id, DownloadStatus.Completed(output?.absolutePath))
+        return null
     }
 
-    private fun baseRequest(
-        item: DownloadItem,
-        plan: ExportPlan?,
-        progressFile: File?,
-        info: File? = null,
-    ): YoutubeDLRequest =
+    /**
+     * Encodes [source] into Download/Snag with ffmpeg: two x264 passes when the length is known
+     * (the ring shows the first pass as the first third), checking the result fits the chosen size
+     * and redoing the second pass a little lower if it doesn't.
+     */
+    private suspend fun export(id: String, source: File, plan: ExportPlan) {
+        val item = get(id) ?: return
+        val output = File(downloadDir, source.nameWithoutExtension + ".mp4")
+        val progress = progressFile(id)
+        val passLog = File(workDir(id), "x264pass")
+        val duration = item.durationSeconds
+        val started = System.currentTimeMillis()
+        setStatus(id, DownloadStatus.Converting(0f))
+
+        suspend fun encode(args: List<String>, from: Float, to: Float) {
+            progress.delete()
+            val poller =
+                duration?.let { d ->
+                    SnagApp.appScope.launch(Dispatchers.IO) {
+                        while (isActive) {
+                            delay(500)
+                            val p = ExportPlan.readProgress(progress, d) ?: continue
+                            setStatus(id, DownloadStatus.Converting(from + (to - from) * p))
+                        }
+                    }
+                }
+            try {
+                FfmpegRunner.run(context, id, args)
+            } finally {
+                poller?.cancel()
+            }
+        }
+
+        try {
+            val kbps = plan.videoKbps
+            if (kbps == null) {
+                encode(plan.singlePassArgs(source, output, progress), 0f, 1f)
+            } else {
+                encode(plan.pass1Args(source, passLog, progress), 0f, 0.33f)
+                SnagApp.log("download $id: pass 1 took ${secondsSince(started)}")
+                encode(plan.pass2Args(source, passLog, output, progress, kbps), 0.33f, 1f)
+                val limit = item.exportMb * 1024L * 1024L
+                if (output.length() > limit) {
+                    // Rare with two passes; aim lower by the amount it went over, plus 3%.
+                    val retry = (kbps * (limit.toDouble() / output.length()) * 0.97).toInt().coerceAtLeast(20)
+                    SnagApp.log(
+                        "download $id: ${output.length() / 1024} KB is over ${item.exportMb} MB; " +
+                            "redoing pass 2 at $retry kbps"
+                    )
+                    setStatus(id, DownloadStatus.Converting(0.33f))
+                    encode(plan.pass2Args(source, passLog, output, progress, retry), 0.33f, 1f)
+                }
+            }
+        } catch (e: Throwable) {
+            output.delete()
+            throw e
+        }
+        SnagApp.log(
+            "download $id: encoded in ${secondsSince(started)}, ${output.length() / 1024} KB"
+        )
+        MediaScannerConnection.scanFile(context, arrayOf(output.absolutePath), null, null)
+        setStatus(id, DownloadStatus.Completed(output.absolutePath))
+    }
+
+    private fun secondsSince(start: Long) = "%.1f s".format((System.currentTimeMillis() - start) / 1000.0)
+
+    private fun baseRequest(item: DownloadItem, plan: ExportPlan?, info: File? = null): YoutubeDLRequest =
         (if (info != null) YoutubeDLRequest(emptyList<String>()) else YoutubeDLRequest(item.url)).apply {
             if (info != null) addOption("--load-info-json", info.absolutePath)
             addOption("--no-playlist")
             addOption("--no-mtime")
             // Rank yt-dlp's `lang` first so the original audio track wins over dubbed or
             // AI-translated ones (yt-dlp: "original language preferred").
+            // youtubedl-android passes --no-cache-dir unless the app gives a cache folder, so
+            // without this yt-dlp re-downloads and re-solves YouTube's player code every time.
+            addOption("--cache-dir", File(context.filesDir, "yt-dlp-cache").absolutePath)
             // Exports also prefer H.264 sources: they decode much faster than VP9/AV1 on a phone,
             // and the video is re-encoded smaller anyway.
             addOption("-S", if (item.isExporting) "lang,vcodec:h264" else "lang")
@@ -344,16 +391,10 @@ object DownloadManager {
                     addOption("--audio-quality", "192K")
                     addOption("--embed-metadata")
                 }
-                item.isExporting -> {
-                    if (plan != null) {
-                        addOption("-f", plan.formatSelector())
-                        // Merge to MKV first so yt-dlp never skips the MP4 re-encode as "already mp4".
-                        addOption("--merge-output-format", "mkv")
-                        addOption("--recode-video", "mp4")
-                        addOption("--ppa", "VideoConvertor:" + plan.ffmpegArgs(progressFile))
-                    } else {
-                        addOption("-f", "bv*+ba/b")
-                    }
+                plan != null -> {
+                    // Download and merge only; Snag encodes the export itself (see export()).
+                    addOption("-f", plan.formatSelector())
+                    addOption("--merge-output-format", "mkv")
                 }
                 else -> {
                     addOption("-f", "bv*+ba/b")
@@ -361,7 +402,7 @@ object DownloadManager {
                     addOption("--embed-chapters")
                 }
             }
-            addOption("-P", downloadDir.absolutePath)
+            addOption("-P", (if (plan != null) workDir(item.id) else downloadDir).absolutePath)
             addOption("-P", "temp:" + tempDir.absolutePath)
             addOption("-o", "%(title).120B [%(id)s].%(ext)s")
         }
