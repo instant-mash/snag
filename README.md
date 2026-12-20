@@ -32,6 +32,8 @@ Download the latest APK from [Releases](https://github.com/instant-mash/snag/rel
 - **arm64-v8a:** smaller; for nearly all modern phones.
 - **universal:** works on any device; use this if the other one won't install.
 
+**Using Snag as an external downloader:** if your video app asks for the downloader's package name, enter `com.snagapp.downloader`.
+
 ## Setting up the bubble
 
 The bubble needs Android's **Display over other apps** permission. Snag walks you through it the first time you download. On Android 13 and newer, Android blocks this permission for apps installed outside the Play Store until you allow restricted settings; the guide shows you how.
