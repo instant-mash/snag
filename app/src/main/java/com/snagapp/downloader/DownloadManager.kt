@@ -347,7 +347,7 @@ object DownloadManager {
                 encode(plan.pass2Args(source, passLog, output, progress, kbps), 0.33f, 1f)
                 val limit = item.exportMb * 1_000_000L
                 var attempt = 0
-                var current = kbps
+                var current: Int = kbps
                 while (output.length() > limit && attempt++ < 2) {
                     // Rare with two passes; aim lower by the amount it went over, plus 3%.
                     val retry = (current * (limit.toDouble() / output.length()) * 0.97).toInt().coerceAtLeast(20)
