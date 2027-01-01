@@ -106,7 +106,9 @@ data class ExportPlan(
             if (durationSeconds == null || durationSeconds <= 0.0) {
                 return ExportPlan(shortSide = 480, videoKbps = null)
             }
-            val totalKbps = targetMb * 8.0 * 1024.0 * SAFETY / durationSeconds
+            // Sizes are decimal megabytes (1 MB = 1,000,000 bytes), as Android's file managers
+            // and most upload limits count them; ffmpeg's "k" is 1,000 bits.
+            val totalKbps = targetMb * 8000.0 * SAFETY / durationSeconds
 
             fun videoKbpsFor(audio: Int): Int =
                 min(max((totalKbps - audio).toInt(), MIN_VIDEO_KBPS), 8000)
